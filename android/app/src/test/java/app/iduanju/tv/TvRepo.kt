@@ -10,20 +10,24 @@ import java.nio.file.Paths
  * 固化成契约，防止后续改动把遥控体验悄悄改坏。
  */
 object TvRepo {
-    /** 从 Gradle 测试工作目录向上找到 android/ 仓库根（含 settings.gradle.kts）。 */
+/** 从 Gradle 测试工作目录向上找到仓库根（含 iDuanJu/settings.gradle.kts 或 android/settings.gradle.kts）。 */
     val root: Path by lazy {
         var d: Path? = Paths.get(System.getProperty("user.dir")).toAbsolutePath()
         repeat(6) {
             val cur = d ?: return@lazy Paths.get(".").toAbsolutePath()
-            if (Files.exists(cur.resolve("settings.gradle.kts")) || Files.exists(cur.resolve("settings.gradle"))) return@lazy cur
+            val s = cur.resolve("settings.gradle.kts")
+            if (Files.exists(s)) {
+                // 命中 android/（Gradle 模块根）：源码路径要以 iDuanJu/ 为基准再退一级。
+                return@lazy if (Files.exists(s.resolveSibling("gradlew.bat"))) cur.parent ?: cur else cur
+            }
             d = cur.parent
         }
-        error("找不到 android 仓库根（从 ${System.getProperty("user.dir")} 向上）")
+        error("找不到仓库根（从 ${System.getProperty("user.dir")} 向上）")
     }
 
-    fun read(relativePath: String): String = String(Files.readAllBytes(root.resolve(relativePath)), Charsets.UTF_8)
+    fun read(relativePath: String): String = String(Files.readAllBytes(root.resolve(relativePath).normalize()), Charsets.UTF_8)
 
-    fun exists(relativePath: String): Boolean = Files.exists(root.resolve(relativePath))
+    fun exists(relativePath: String): Boolean = Files.exists(root.resolve(relativePath).normalize())
 
     /** 取一个顶级函数/表达式的文本体：从签名开始到第一个位于行首的 `}`（内部花括号都有缩进）。 */
     fun methodBody(src: String, signature: String): String {

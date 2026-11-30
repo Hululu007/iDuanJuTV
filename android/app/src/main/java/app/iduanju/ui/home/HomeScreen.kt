@@ -245,8 +245,9 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
     val pinned by remember { derivedStateOf { scrolled[current.key] == true } }
     // TV：进首页把初始焦点放到搜索胶囊上，用户一按方向键就能看到焦点环（10-foot UI 的基本可用性）。
     val tvInitialFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(pages.size) {
-        if (pages.isNotEmpty() && LocalTvMode.current) {
+    val isTvMode = LocalTvMode.current
+    LaunchedEffect(pages.size, isTvMode) {
+        if (pages.isNotEmpty() && isTvMode) {
             kotlinx.coroutines.delay(160)
             runCatching { tvInitialFocus.requestFocus() }
         }

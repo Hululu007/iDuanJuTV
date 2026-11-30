@@ -1,7 +1,7 @@
 ﻿package app.iduanju.ui.player
 
 import android.app.Activity
-import android.view.KeyEvent
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -154,23 +154,23 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
     if (e.type != KeyEventType.KeyDown) return false
     // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
     if (ui.locked) return false
-    when (e.nativeKeyEvent.keyCode) {
-        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+    when ((e.nativeKeyEvent as AndroidKeyEvent).keyCode) {
+        AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
             if (session.live) { if (session.hasPrev) session.prev() } else session.seekBy(-10_000L)
             ui.showChrome = true
             return true
         }
-        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+        AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
             if (session.live) { if (session.hasNext) session.next() } else session.seekBy(10_000L)
             ui.showChrome = true
             return true
         }
         // 控制栏已显示时不消费上下键，让焦点在控制栏 / 面板内部移动。
-        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+        AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
             if (!ui.showChrome) { ui.showChrome = true; return true }
             return false
         }
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+        AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A -> {
             when {
                 ui.panel != null -> return false // 面板内部自己处理焦点与选中
                 ui.channelDrawer -> { ui.channelDrawer = false; return true }
@@ -182,20 +182,20 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
                 }
             }
         }
-        KeyEvent.KEYCODE_MENU -> {
+        AndroidKeyEvent.KEYCODE_MENU -> {
             if (ui.panel == PlayerPanel.Speed) ui.panel = null else { ui.showChrome = true; ui.panel = PlayerPanel.Speed }
             return true
         }
-        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+        AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE, AndroidKeyEvent.KEYCODE_HEADSETHOOK -> {
             session.togglePlay()
             ui.showChrome = true
             return true
         }
-        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+        AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
             if (!session.live) session.next()
             return true
         }
-        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+        AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
             if (!session.live) session.prev()
             return true
         }

@@ -20,7 +20,7 @@ class TvPlayerKeyContractTest {
     fun ordering_keyDownGateBeforeLockedBeforeKeys() {
         val keyDown = indexOf("if (e.type != KeyEventType.KeyDown) return false")
         val locked = indexOf("if (ui.locked) return false")
-        val whenStart = indexOf("when (e.nativeKeyEvent.keyCode)")
+        val whenStart = indexOf("when ((e.nativeKeyEvent as AndroidKeyEvent).keyCode)")
         assertTrue("KeyDown 门禁必须最先", keyDown < locked && locked < whenStart)
     }
 

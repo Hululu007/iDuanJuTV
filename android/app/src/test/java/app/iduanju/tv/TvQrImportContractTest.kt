@@ -1,7 +1,7 @@
 package app.iduanju.tv
 
 import app.iduanju.core.tvbox.HttpIn
-import app.iduanju.core.tvbox.QrImportServer
+import app.iduanju.tvbox.QrImportServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

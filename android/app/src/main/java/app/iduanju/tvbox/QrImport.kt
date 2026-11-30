@@ -163,7 +163,7 @@ fun QrImportDialog(server: QrImportServer, notice: Pair<String, Boolean>?, onPus
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when {
-                error != null -> Text(error, color = c.accentWarm, fontSize = 14.sp, lineHeight = 20.sp)
+                error != null -> Text(error.orEmpty(), color = c.accentWarm, fontSize = 14.sp, lineHeight = 20.sp)
                 address != null -> {
                     QrCodeImage(server.content.orEmpty(), Modifier.size(200.dp))
                     Text("微信扫码，或手机浏览器打开", color = c.secondary, fontSize = 13.sp)
