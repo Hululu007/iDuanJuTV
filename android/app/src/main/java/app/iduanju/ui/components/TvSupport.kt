@@ -70,10 +70,14 @@ fun Modifier.tvFocusHighlight(
     scale: Float = 1.03f,
     radius: Dp = 14.dp,
     ringWidth: Dp = 2.dp,
+    fillAlpha: Float = 0.16f,
 ): Modifier = composed {
     if (!enabled || !LocalTvMode.current) return@composed this
     val c = IdjThemeColors
     val ring = c.accent
+    // 契约 R4：聚焦填充必须与默认填充可分辨——环色对浅色填充和深色面板很难同时达标，
+    // 所以聚焦时把填充翻成主题色的浅色 wash，环用配对的主题色，两条独立线索同时成立。
+    val focusedFill = c.accent.copy(alpha = fillAlpha)
     var focused by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (focused) scale else 1f, label = "tvFocusScale")
     this
@@ -83,6 +87,7 @@ fun Modifier.tvFocusHighlight(
             scaleY = grow.value
         }
         .drawWithContent {
+            if (focused) drawRoundRect(focusedFill, cornerRadius = CornerRadius(radius.toPx()))
             drawContent()
             if (!focused) return@drawWithContent
             val w = ringWidth.toPx()

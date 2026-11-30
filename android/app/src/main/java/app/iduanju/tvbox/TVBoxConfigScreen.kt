@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -81,6 +82,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var pasting by remember { mutableStateOf(false) }
+    var qr by remember { mutableStateOf<QrImportServer?>(null) }
     var depot by remember { mutableStateOf<DepotPick?>(null) }
     var asking by remember { mutableStateOf<TVBoxRepo?>(null) }
     var menu by remember { mutableStateOf<TVBoxRepo?>(null) }
@@ -130,6 +132,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CapsuleButton("粘贴内容", Icons.Rounded.ContentPaste) { pasting = true }
+                            CapsuleButton("扫码导入", Icons.Rounded.QrCode) { if (qr == null) qr = QrImportServer() }
                             CapsuleButton("本地文件", Icons.Rounded.Description) { picker.launch(arrayOf("*/*")) }
                         }
                         busy?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { TvSpinner(14); Text(it, color = c.secondary, fontSize = 13.sp) } }
@@ -216,6 +219,13 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
             TvField(text, { text = it }, "配置 JSON、M3U / TXT 频道列表或地址", singleLine = false, minHeight = 140, modifier = Modifier.heightIn(max = 280.dp))
             notice?.takeIf { it.second }?.let { Text(it.first, color = c.accentWarm, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
         }
+    }
+    qr?.let { server ->
+        QrImportDialog(
+            server, notice,
+            onPush = { raw -> val t = raw.trim(); if (t.isNotEmpty()) run("正在导入推送的内容…", { store.importText(t) }) },
+            onDismiss = { qr = null },
+        )
     }
     depot?.let { pick ->
         TvSheet(pick.depot.name, { depot = null }) {

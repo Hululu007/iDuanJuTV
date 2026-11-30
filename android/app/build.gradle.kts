@@ -89,6 +89,7 @@ val copySharedLicenses by tasks.registering(Sync::class) {
 }
 tasks.named("preBuild") { dependsOn(copySharedLicenses, copyTVBoxScripts, copyTVBoxPython) }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
@@ -117,6 +118,8 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.5.0")
     // AndroidLiquidGlass (Apache-2.0): liquid glass backdrop refraction & vibrancy for floating navigation
     implementation("io.github.kyant0:backdrop:1.0.0")
+    // ZXing core (Apache-2.0): QR code generation for the WeChat scan-to-add import (no scanner needed on TV)
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
     // Host API of TVBox jars (com.github.catvod.utils.Json and jars compiled against the host's gson)
