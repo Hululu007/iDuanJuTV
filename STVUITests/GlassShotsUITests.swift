@@ -64,14 +64,14 @@ final class GlassShotsUITests: XCTestCase {
     /// Every home page rests below the floating header: cold start, after switching pages, and on the way back.
     func testHomePages() {
         bothAppearances {
-            launch(["STV_FIXTURE_SITES": "1", "STV_MANGA_FIXTURE": "1", "STV_TG_FIXTURE_DIR": Self.fixtures, "STV_TG_CHANNELS": "telegram,gallery", "STV_NOVEL_SEED": "x/novel_sample_gbk.txt"])
+            launch(["STV_FIXTURE_SITES": "1", "STV_MANGA_FIXTURE": "1", "STV_TG_FIXTURE_DIR": Self.fixtures, "STV_TG_CHANNELS": "telegram,gallery"])
             need("home.sub.全部榜单", 20)
             restsBelowHeader("home.sub.全部榜单", under: "红果", "cold start")
             shot("pages-1-cold")
-            for (name, page) in [("漫画", "manga.library"), ("小说", "novel.continue"), ("频道", "tg.search")] {
+            for (name, page) in [("漫画", "manga.library"), ("频道", "tg.search")] {
                 tap("home.channel.\(name)")
                 need(page)
-                if page != "novel.continue" { restsBelowHeader(page, under: name, name) } // that button sits inside the hero card
+                restsBelowHeader(page, under: name, name)
                 shot("pages-\(name)", settle: 1)
             }
             tap("home.channel.红果")
@@ -86,30 +86,6 @@ final class GlassShotsUITests: XCTestCase {
         let gap = el(id).frame.minY - el("home.channel.\(channel)").frame.maxY
         XCTAssertGreaterThan(gap, 4, "\(note): content touches the channel bar", file: file, line: line)
         XCTAssertLessThan(gap, 40, "\(note): content starts too low", file: file, line: line)
-    }
-
-    func testReaderPanels() {
-        bothAppearances {
-            launch(["STV_HOME_TAB": "novel", "STV_NOVEL_SEED": "x/novel_sample_gbk.txt"])
-            tap("novel.book.novel_sample_gbk")
-            need("novel.page")
-            at(0.5, 0.5).tap()
-            need("novel.menu.目录")
-            shot("reader-1-menu")
-            tap("novel.menu.亮度"); tap("novel.theme.0")
-            shot("reader-2-light")
-            tap("novel.theme.1"); tap("novel.menu.设置")
-            shot("reader-3-cream-settings")
-            tap("novel.menu.目录")
-            shot("reader-4-cream-toc")
-            tap("novel.menu.亮度"); tap("novel.theme.3"); tap("novel.menu.进度")
-            shot("reader-5-night-progress")
-            tap("novel.listen")
-            shot("reader-6-night-listen")
-            at(0.5, 0.1).tap()
-            shot("reader-7-mini")
-            at(0.5, 0.5).tap(); tap("novel.menu.亮度"); tap("novel.theme.0")
-        }
     }
 
     func testSheetsAndDialogs() {
@@ -139,34 +115,6 @@ final class GlassShotsUITests: XCTestCase {
             need("home.channelPanel")
             shot("home-3-panel")
             app.terminate()
-
-            launch(["STV_HOME_TAB": "novel", "STV_NOVEL_PAGE": "import", "STV_UI_PREVIEW": "1"])
-            need("import.url")
-            shot("sheet-import")
-            app.terminate()
-
-            launch(["STV_HOME_TAB": "novel", "STV_NOVEL_PAGE": "rank", "STV_UI_PREVIEW": "1"])
-            need("novel.rank.source")
-            shot("rank-1", settle: 3)
-            tap("novel.rank.source")
-            shot("rank-2-sources")
-        }
-    }
-
-    func testNovelDetail() {
-        bothAppearances {
-            launch(["STV_HOME_TAB": "novel", "STV_NOVEL_PAGE": "search", "STV_UI_PREVIEW": "1", "STV_NOVEL_QUERY": "长夜"])
-            let hit = el("search.result.长夜星河")
-            XCTAssertTrue(hit.waitForExistence(timeout: 20))
-            shot("novel-search")
-            hit.tap()
-            need("detail.read")
-            shot("novel-detail-1", settle: 3)
-            app.swipeUp(velocity: .slow)
-            shot("novel-detail-2-scrolled")
-            app.swipeDown()
-            tap("detail.source")
-            shot("novel-detail-3-sources")
         }
     }
 

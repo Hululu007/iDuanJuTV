@@ -1,9 +1,11 @@
 ﻿package app.iduanju.ui.player
 
 import android.app.Activity
+import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,8 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +36,7 @@ import app.iduanju.PipHost
 import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.LocalLayoutMetrics
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.MiniButton
 import app.iduanju.ui.theme.IdjDarkColors
 import app.iduanju.ui.theme.IdjTheme
@@ -37,7 +46,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 
 /**
- * The player of the app: short drama, long video, TVBox VOD, TVBox live and (with [queue]) novel video books.
+ * The player of the app: short drama, long video, TVBox VOD, TVBox live.
  *
  * [startEp] is the episode number (`HGEpisode.ep`), the channel number of live lists. Playback itself lives in
  * [PlayerSession], which survives recompositions and rotation; this composable only lays out surface, gestures, chrome
@@ -111,7 +120,19 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     LaunchedEffect(dims.landscape) { if (!dims.landscape) ui.channelDrawer = false }
 
     val padCapable = !inPip && dims.tablet && dims.landscape && metrics.widthDp >= 840 && !session.channelList && isPortraitMedia(session) && session.detail != null
-    Row(Modifier.fillMaxSize().background(Color.Black)) {
+    // TV：焦点钉在播放器根节点上，方向键才会进下面的 onKeyEvent；控制栏收起 / 面板关闭后把焦点收回根节点。
+    val isTv = LocalTvMode.current
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(isTv) { if (isTv) { delay(120); runCatching { rootFocus.requestFocus() } } }
+    LaunchedEffect(isTv, ui.showChrome, ui.panel, ui.channelDrawer) {
+        if (isTv && !ui.showChrome && ui.panel == null && !ui.channelDrawer) runCatching { rootFocus.requestFocus() }
+    }
+    Row(
+        Modifier.fillMaxSize().background(Color.Black)
+            // 电视遥控按键（onKeyEvent 在焦点链末端，不抢控制栏内部按钮的焦点导航）。
+            .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui) else false }
+            .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
+    ) {
         PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip.enter() }, onSwitchSeries, {
             val text = if (session.channelList) session.episode?.title.orEmpty() else session.detail?.title.orEmpty()
             if (text.isNotEmpty()) {
@@ -121,6 +142,64 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
             }
         }, Modifier.weight(1f).fillMaxHeight())
         if (padCapable && ui.padDrawerOpen) PadDrawer(session, ui, onSwitchSeries)
+    }
+}
+
+/**
+ * 电视遥控按键（手机端不启用）：
+ * 左 / 右 = ±10 s（直播换台）· 上 / 下 = 显隐控制栏 · OK / 播放键 = 播放暂停（顺带调出控制栏）·
+ * 菜单键 = 倍速面板 · 媒体下一首 / 上一首 = 切集。返回值 true 表示按键已消费。
+ */
+private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
+    if (ui.locked) return false
+    when (e.nativeKeyEvent.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+            if (session.live) { if (session.hasPrev) session.prev() } else session.seekBy(-10_000L)
+            ui.showChrome = true
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+            if (session.live) { if (session.hasNext) session.next() } else session.seekBy(10_000L)
+            ui.showChrome = true
+            return true
+        }
+        // 控制栏已显示时不消费上下键，让焦点在控制栏 / 面板内部移动。
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+            if (!ui.showChrome) { ui.showChrome = true; return true }
+            return false
+        }
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+            when {
+                ui.panel != null -> return false // 面板内部自己处理焦点与选中
+                ui.channelDrawer -> { ui.channelDrawer = false; return true }
+                session.centerSuppressed -> { session.centerSuppressed = false; ui.showChrome = true; return true }
+                else -> {
+                    session.togglePlay()
+                    ui.showChrome = true
+                    return true
+                }
+            }
+        }
+        KeyEvent.KEYCODE_MENU -> {
+            if (ui.panel == PlayerPanel.Speed) ui.panel = null else { ui.showChrome = true; ui.panel = PlayerPanel.Speed }
+            return true
+        }
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+            session.togglePlay()
+            ui.showChrome = true
+            return true
+        }
+        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            if (!session.live) session.next()
+            return true
+        }
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+            if (!session.live) session.prev()
+            return true
+        }
+        else -> return false
     }
 }
 

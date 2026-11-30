@@ -104,8 +104,8 @@ class M3UImportNativeTest {
                     .put("type", rec.type).put("origin", rec.origin).put("home_channel", channel).put("title", title)
                     .put("position_ms", UiEvidence.playerPositionMs).put("playing", UiEvidence.playerPlaying)
                 val out = File(ctx.getExternalFilesDir(null), "m3u-import-android.json").apply { writeText(evidence.toString(1)) }
-                shell("mkdir -p /sdcard/Download/novel-qa")
-                shell("cp ${out.absolutePath} /sdcard/Download/novel-qa/${out.name}")
+                shell("mkdir -p /sdcard/Download/idj-qa")
+                shell("cp ${out.absolutePath} /sdcard/Download/idj-qa/${out.name}")
             }
         } finally {
             ins.runOnMainSync { store.remove(id) }

@@ -461,6 +461,7 @@ fun GlassTabBar(
                                                 else -> Modifier.clip(PillShape)
                                             },
                                         )
+                                        .tvFocusHighlight(scale = 1.02f, radius = 24.dp)
                                         .clickable { onSelect(i) },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -615,6 +616,7 @@ fun GlassNavigationRail(
                         .fillMaxWidth()
                         .height(60.dp)
                         .clip(RoundedCornerShape(18.dp))
+                        .tvFocusHighlight(scale = 1.02f, radius = 18.dp)
                         .clickable { onSelect(i) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -661,6 +663,7 @@ fun GlassChip(title: String, selected: Boolean, onClick: () -> Unit) {
             )
             .then(if (selected) Modifier.border(0.8.dp, liquidRimBrush(c.dark, c.accent), PillShape) else Modifier)
             .clip(PillShape)
+            .tvFocusHighlight(radius = 18.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {

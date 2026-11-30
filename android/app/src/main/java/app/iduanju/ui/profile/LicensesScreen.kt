@@ -28,7 +28,6 @@ fun LicensesScreen(onBack: () -> Unit) {
         license("Gson 2.11.0", "Apache License 2.0 · Google Inc.", "TVBox JAR 站点的宿主接口，未修改；来源 github.com/google/gson。")
         if (app.iduanju.tvbox.runtime.PyRuntime.INCLUDED) license("Chaquopy 16.1.0 · CPython 3.11", "MIT License · PSF License",
             "TVBox Python 站点运行时；随附 requests、urllib3、certifi、idna、charset-normalizer、lxml、pycryptodome、pyquery、cssselect、beautifulsoup4、soupsieve，许可见仓库 THIRD_PARTY_NOTICES.md。")
-        license("Rhino 1.7.15", "Mozilla Public License 2.0", "小说书源脚本引擎，未修改；来源 github.com/mozilla/rhino，许可随安装包 assets/licenses 分发。")
         license("hongguo-open-player", "GPL-3.0-only · zfdang (commit 3f687c5)",
             "红果播放签名（Argus 551 / Ladon）参考其 src/server/native/argus.js 移植，与 iOS 实现逐字节一致。")
         license("红果当前播放器签名", "Apache-2.0 变换来源 · OpenHongguo 05aa580 / gateway 0613b49",

@@ -1,5 +1,10 @@
 # Actual Legado-E upstream port
 
+> **Status (2026-11):** the iOS side of this port (`STV/Novel/`, including `STV/Novel/Legado/`) has been
+> removed from this repository together with the iOS novel module. The Android implementation
+> (`android/**/novel`) and the shared fixtures under `shared/legado-port/` remain; every `STV/...` path
+> referenced below is historical.
+
 Upstream: https://github.com/Luoyacheng/legado-E
 Immutable comparison SHA: `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c`.
 Host baseline: `8f6093b13e3887dbfd9b80411c032818d6ceec9d` (all overnight fixes retained).

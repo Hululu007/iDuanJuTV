@@ -305,7 +305,7 @@ struct PlayerSubtitleOverlay: View {
     }
 }
 
-/// Playback time as an accessibility value (novel media tests), refreshed by the clock without touching the page.
+/// Playback time as an accessibility value, refreshed by the clock without touching the page.
 struct PlayerClockValue: ViewModifier {
     @ObservedObject var clock: PlaybackClock
     func body(content: Content) -> some View {

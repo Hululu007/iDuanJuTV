@@ -39,6 +39,8 @@ private fun isAutoRotateEnabled(ctx: Context): Boolean =
     runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1 }.getOrDefault(false)
 
 private fun requestOrientation(activity: Activity?, locked: Boolean, manual: Boolean?) {
+    // TV 没有加速度计：保持 SCREEN_ORIENTATION_USER（系统固定横屏）即可，请求别的方向在电视上无效。
+    if (activity?.resources?.configuration?.uiMode?.and(android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) return
     activity?.requestedOrientation = when {
         locked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
         manual == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

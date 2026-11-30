@@ -126,7 +126,6 @@ private struct ProfileLinks: View {
                 if counts.hasManga {
                     DSLinkRow("漫画", route: Route.mangaHome, icon: "book", value: counts.manga)
                 }
-                DSLinkRow("小说", route: Route.novel, icon: "text.book.closed")
                 DSLinkRow("下载管理", route: Route.downloads, icon: "arrow.down.circle", value: counts.downloads)
             }
             DSSection(separatorInset: 58) {

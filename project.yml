@@ -52,11 +52,6 @@ targets:
         script: |
           if [ "$CONFIGURATION" = "Debug" ]; then
             cp "$SRCROOT/STVTests/Fixtures/player_landscape.mp4" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ui_color_bars.mp4"
-            cp "$SRCROOT/STVTests/Fixtures/novel_sample_gbk.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/novel_sample_gbk.txt"
-            mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ui_legado"
-            cp -R "$SRCROOT/STVTests/Fixtures/legado/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ui_legado/"
-            mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ui_novel_preview"
-            cp -R "$SRCROOT/STVTests/Fixtures/ui_novel_preview/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ui_novel_preview/"
           fi
       - name: Python runtime
         basedOnDependencyAnalysis: false
@@ -72,7 +67,7 @@ targets:
         NSLocalNetworkUsageDescription: 用于连接同一局域网里你配对的安卓设备（TVBox JAR 桥接）和局域网里的片源
         LSApplicationQueriesSchemes: [tg]
         NSAppTransportSecurity:
-          # 「阅读」书源: many novel sites are http-only. (NSAllowsLocalNetworking must not be set alongside:
+          # Some third-party video sites are http-only. (NSAllowsLocalNetworking must not be set alongside:
           # iOS then ignores NSAllowsArbitraryLoads. Arbitrary loads already include the local proxy.)
           NSAllowsArbitraryLoads: true
         UILaunchScreen: {}

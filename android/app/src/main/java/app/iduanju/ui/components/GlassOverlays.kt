@@ -325,6 +325,7 @@ fun GlassMenuItem(
     val ink = when { !enabled -> c.tertiary; destructive -> c.danger; selected -> c.accent; else -> c.text }
     Row(
         modifier.fillMaxWidth().pressScale(src, 0.98f).clip(RoundedCornerShape(12.dp)).background(if (selected) c.accentSoft else Color.Transparent)
+            .tvFocusHighlight(enabled = enabled, radius = 12.dp)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (selected) this.selected = true }
             .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),

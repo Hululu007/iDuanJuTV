@@ -47,6 +47,7 @@ import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.DSNavBar
 import app.iduanju.ui.components.pressWash
 import app.iduanju.ui.components.rowClick
+import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.components.GlassSwitch
 import app.iduanju.ui.components.GlassTextButton
 import app.iduanju.ui.components.Hairline
@@ -152,7 +153,7 @@ internal fun SwitchRow(title: String, icon: ImageVector?, sub: String?, on: Bool
     val haptics = rememberHaptics()
     val src = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().pressWash(src).toggleable(on, src, null, role = Role.Switch) { haptics.toggle(it); onChange(it) }
+        Modifier.fillMaxWidth().tvFocusHighlight().pressWash(src).toggleable(on, src, null, role = Role.Switch) { haptics.toggle(it); onChange(it) }
             .heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

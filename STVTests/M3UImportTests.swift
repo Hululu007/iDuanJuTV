@@ -1,11 +1,13 @@
 import XCTest
 @testable import STV
 
-/// Native M3U import must accept, name and reject exactly like scripts/source-compat/m3u_to_idj.py (shared cases).
+/// Native M3U import must accept, name and reject exactly like scripts/source-compat/m3u_to_idj.py.
+/// The case file is a verbatim copy of the acceptance cases shared with the Android M3U importer
+/// (`STVTests/Fixtures/m3u-cases.json`), so the iOS target no longer reads the shared fixture dir.
 final class M3UImportTests: XCTestCase {
     private func cases() throws -> [String: Any] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("shared/legado-port/m3u-cases.json"))) as! [String: Any]
+        return try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("STVTests/Fixtures/m3u-cases.json"))) as! [String: Any]
     }
 
     func testChannelsDomainsAndMainJSMatchTheReviewedScript() throws {

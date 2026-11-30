@@ -21,7 +21,7 @@ struct LayoutMetrics: Equatable {
     var isLandscape: Bool { width > height }
     var useRail: Bool { width >= 840 }
 
-    /// Portrait poster grid columns (home, category, manga, TVBox, library, novel, search).
+    /// Portrait poster grid columns (home, category, manga, TVBox, library, search).
     var posterCols: Int {
         if width >= 1100 { return 6 }
         if width >= 840 { return 5 }

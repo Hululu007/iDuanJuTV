@@ -47,11 +47,13 @@ import app.iduanju.ui.components.GlassStylePref
 import app.iduanju.ui.components.LayoutMetrics
 import app.iduanju.ui.components.LocalLayoutMetrics
 import app.iduanju.ui.components.LocalRootBackdrop
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.glassPill
 import app.iduanju.ui.components.dockLabel
 import app.iduanju.ui.components.dockVeil
 import app.iduanju.ui.components.glassSurface
+import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.detail.DetailScreen
 import app.iduanju.ui.home.HomeScreen
 import app.iduanju.ui.player.PlayerScreen
@@ -85,7 +87,6 @@ fun RootScreen(initialRoute: String? = null) {
     val hasTvbox = app.iduanju.IdjApp.instance.tvbox.repos.isNotEmpty()
     val tabRoutes = remember(hasTvbox) { if (hasTvbox) listOf("home", "tvbox", "profile") else listOf("home", "profile") }
     var tab by remember { mutableIntStateOf(0) }
-    var novelImmersive by remember { mutableStateOf(false) }
     val back = nav.currentBackStackEntryAsState().value
     val route = back?.destination?.route ?: "home"
     LaunchedEffect(route, tabRoutes) {
@@ -100,16 +101,18 @@ fun RootScreen(initialRoute: String? = null) {
         drawContent()
     }
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val isTv = LocalTvMode.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val metrics = remember(maxWidth, maxHeight, cfg.smallestScreenWidthDp) {
+        val metrics = remember(maxWidth, maxHeight, cfg.smallestScreenWidthDp, isTv) {
             LayoutMetrics(
                 widthDp = maxWidth.value.toInt(),
                 heightDp = maxHeight.value.toInt(),
                 smallestWidthDp = cfg.smallestScreenWidthDp,
+                tv = isTv,
             )
         }
-        val showChromeNav = atRoot && !(route == "home" && novelImmersive)
+        val showChromeNav = atRoot
         var dockHidden by remember { mutableStateOf(false) }
         var scrollTick by remember { mutableIntStateOf(0) }
         LaunchedEffect(route, showChromeNav) { dockHidden = false }
@@ -126,6 +129,8 @@ fun RootScreen(initialRoute: String? = null) {
                     available: androidx.compose.ui.geometry.Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
                 ): androidx.compose.ui.geometry.Offset {
+                    // 电视用遥控器：没有滑动手势，dock 不做「滚动隐藏」，始终留在屏幕上。
+                    if (isTv) return androidx.compose.ui.geometry.Offset.Zero
                     if (consumed.y < -4f) {
                         dockHidden = true
                         scrollTick++
@@ -216,7 +221,6 @@ fun RootScreen(initialRoute: String? = null) {
                                 onSearch = { nav.navigate("search") },
                                 onPlay = { nav.navigate(Routes.player(it, 0)) },
                                 onOpenManga = { nav.navigate("manga/" + android.net.Uri.encode(it)) },
-                                onImmersiveChanged = { novelImmersive = it },
                             )
                         }
                         composable("tvbox") {
@@ -245,7 +249,6 @@ fun RootScreen(initialRoute: String? = null) {
                         composable("sources") { app.iduanju.ui.profile.SourcesScreen(onBack = { nav.popBackStack() }) }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
                         composable("channels") { app.iduanju.tg.ChannelFeedPage(onPlay = { nav.navigate(Routes.player(it, 0)) }) }
-                        composable("novel") { app.iduanju.novel.NovelScreen(onBack = { nav.popBackStack() }) }
                         composable("licenses") { app.iduanju.ui.profile.LicensesScreen(onBack = { nav.popBackStack() }) }
                         composable("actorRank") { app.iduanju.ui.profile.ActorRankScreen(onBack = { nav.popBackStack() }) }
                         composable("actor/{id}?name={name}&avatar={avatar}&role={role}&intro={intro}",
@@ -453,6 +456,7 @@ private fun SwipeableGlassTabBar(
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(DockPillShape)
+                                .tvFocusHighlight(scale = 1.02f, radius = 24.dp)
                                 .clickable { latestOnSelect(i) },
                             contentAlignment = Alignment.Center,
                         ) {

@@ -175,7 +175,9 @@ fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height
 /** Press feedback (spec "按下"): scale 0.96 and 85 % opacity. The animated scale is read in the layer block only. */
 fun Modifier.pressClick(scale: Float = 0.96f, enabled: Boolean = true, label: String? = null, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
-    this.pressScale(src, scale, 0.85f)
+    // TV 遥控焦点高亮必须排在 clickable 之前，onFocusChanged 才能挂到它创建的 focus target 上。
+    this.tvFocusHighlight(enabled = enabled)
+        .pressScale(src, scale, 0.85f)
         .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
@@ -185,7 +187,9 @@ fun Modifier.pressClick(scale: Float = 0.96f, enabled: Boolean = true, label: St
 @Composable
 fun Modifier.pressLongClick(scale: Float = 0.96f, label: String? = null, longLabel: String? = null, onLongClick: () -> Unit, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
-    return this.pressScale(src, scale, 0.85f)
+    // 电视上没有长按：焦点在卡片上时用遥控「菜单」键，或各页面给出的可见按钮。
+    return this.tvFocusHighlight().tvLongPressKey(onLongPress = onLongClick)
+        .pressScale(src, scale, 0.85f)
         .combinedClickable(src, null, role = Role.Button, onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
@@ -203,7 +207,7 @@ fun Modifier.pressWash(source: InteractionSource): Modifier {
 @Composable
 fun Modifier.rowClick(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
-    return this.pressWash(src).clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
+    return this.tvFocusHighlight(enabled = enabled).pressWash(src).clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
 }
 
 // MARK: level 1 — underline tabs (`.ttabs`)
@@ -228,6 +232,7 @@ fun <T> UnderlineTabs(items: List<T>, selected: T, label: (T) -> String, small: 
                     maxLines = 1,
                     modifier = Modifier.onGloballyPositioned { pos[i] = it.positionInParent().x to it.size.width.toFloat() }
                         .padding(bottom = if (small) 0.dp else 6.dp)
+                        .tvFocusHighlight(radius = 10.dp)
                         .selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(it) }
                         .testTag("tabs.${label(it)}"))
             }
@@ -284,7 +289,7 @@ fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelec
             items.forEachIndexed { i, it ->
                 val on = i == idx
                 val col by animateColorAsState(if (on) c.text else c.secondary, label = "segc")
-                Box(Modifier.weight(1f).fillMaxHeight().selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(it) }
+                Box(Modifier.weight(1f).fillMaxHeight().tvFocusHighlight(radius = 11.dp).selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(it) }
                     .semantics { contentDescription = "seg.${label(it)}" }, contentAlignment = Alignment.Center) {
                     Text(label(it), color = col, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
                 }

@@ -116,6 +116,7 @@ fun GlassButton(
             .pressScale(src)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .then(surface)
+            .tvFocusHighlight(enabled = enabled, radius = 20.dp)
             .clickable(src, null, enabled = live, role = Role.Button, onClick = onClick)
             .heightIn(min = size.minHeight)
             .padding(horizontal = if (bare) size.hPad * 0.65f else size.hPad, vertical = 6.dp),
@@ -136,7 +137,7 @@ fun GlassTextButton(
 ) {
     val src = remember { MutableInteractionSource() }
     Row(
-        modifier.pressScale(src).clip(RoundedCornerShape(12.dp))
+        modifier.pressScale(src).clip(RoundedCornerShape(12.dp)).tvFocusHighlight(enabled = enabled, radius = 12.dp)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -155,7 +156,7 @@ fun PlainIconButton(
 ) {
     val src = remember { MutableInteractionSource() }
     Box(
-        modifier.size(44.dp).pressScale(src, 0.9f).clip(CircleShape)
+        modifier.size(44.dp).pressScale(src, 0.9f).clip(CircleShape).tvFocusHighlight(enabled = enabled, radius = 22.dp)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(iconSize), tint = if (enabled) tint else tint.copy(alpha = tint.alpha * 0.38f)) }
@@ -247,7 +248,7 @@ fun GlassRadio(selected: Boolean, modifier: Modifier = Modifier, enabled: Boolea
 @Composable
 fun CheckRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, note: String? = null, enabled: Boolean = true) {
     val haptics = rememberHaptics()
-    OptionRowFrame(title, note, modifier.toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Checkbox) { haptics.toggle(it); onCheckedChange(it) }, enabled) {
+    OptionRowFrame(title, note, modifier.tvFocusHighlight(enabled = enabled, radius = 12.dp).toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Checkbox) { haptics.toggle(it); onCheckedChange(it) }, enabled) {
         GlassCheckbox(checked, null, enabled = enabled)
     }
 }
@@ -256,7 +257,7 @@ fun CheckRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit
 @Composable
 fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, note: String? = null, enabled: Boolean = true) {
     val haptics = rememberHaptics()
-    OptionRowFrame(title, note, modifier.toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Switch) { haptics.toggle(it); onCheckedChange(it) }, enabled) {
+    OptionRowFrame(title, note, modifier.tvFocusHighlight(enabled = enabled, radius = 12.dp).toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Switch) { haptics.toggle(it); onCheckedChange(it) }, enabled) {
         GlassSwitch(checked, null, enabled = enabled)
     }
 }
@@ -269,6 +270,7 @@ fun SelectRow(title: String, selected: Boolean, modifier: Modifier = Modifier, n
     val bg by animateColorAsState(if (selected && !radio) c.accentSoft else Color.Transparent, tween(Motion.SHORT), label = "selectRow")
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg)
+            .tvFocusHighlight(enabled = enabled, radius = 12.dp)
             .selectable(selected, remember { MutableInteractionSource() }, null, enabled, Role.RadioButton) { if (!selected) haptics.select(); onClick() }
             .heightIn(min = 46.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -446,6 +448,7 @@ fun OptionChip(text: String, selected: Boolean, modifier: Modifier = Modifier, o
     Row(
         modifier.pressScale(src).graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .glassPill(CircleShape, selected = selected, dark = c.dark, accent = c.accent)
+            .tvFocusHighlight(enabled = enabled, radius = 18.dp)
             .selectable(selected, src, null, enabled, Role.RadioButton) { if (!selected) haptics.select(); onClick() }
             .heightIn(min = minHeight).padding(horizontal = 13.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -496,6 +499,7 @@ fun <T> GlassSegments(
                 val on = i == idx
                 Box(
                     Modifier.weight(1f).fillMaxHeight().heightIn(min = 32.dp).clip(thumb)
+                        .tvFocusHighlight(enabled = enabled, radius = 9.5.dp)
                         .selectable(on, remember { MutableInteractionSource() }, null, enabled, Role.Tab) { if (!on) { haptics.select(); onSelect(value) } }
                         .padding(horizontal = 4.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,

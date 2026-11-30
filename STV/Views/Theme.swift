@@ -48,7 +48,7 @@ enum STVTheme {
     static let shadowSoft = rgba(light: (18, 20, 24, 0.06), dark: (0, 0, 0, 0))
     static let shadowThumb = rgba(light: (18, 20, 24, 0.10), dark: (0, 0, 0, 0))
     static let barShadow = rgba(light: (18, 20, 24, 0.12), dark: (0, 0, 0, 0.30))
-    /// Top-of-page ambient glow (warm on 首页 / 找剧, cool on 小说 sub-pages).
+    /// Top-of-page ambient glow (warm on 首页 / 找剧 sub-pages).
     static let ambientWarm = [rgba(light: (213, 133, 20, 0.17), dark: (150, 92, 62, 0.58)),
                               rgba(light: (213, 133, 20, 0.06), dark: (96, 60, 50, 0.30))]
     static let ambientCool = [rgba(light: (40, 109, 239, 0.15), dark: (72, 104, 168, 0.34)),

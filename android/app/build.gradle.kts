@@ -11,7 +11,6 @@ android {
     // Local color-bar fixture is Debug-only; no sample media is added to a Release artifact.
     sourceSets.getByName("debug").assets.srcDir("../../STVTests/Fixtures")
     // Exact user collection supplied locally for native QA, never bundled in a release APK.
-    sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("generated/novel-qa-assets"))
     sourceSets.getByName("androidTest").assets.srcDir("../../STVTests/Fixtures")
 
     namespace = "app.iduanju"
@@ -46,8 +45,8 @@ android {
         debug {
             // Opt-in parallel QA install; never re-sign/uninstall or overwrite the owner's existing app.
             when (providers.gradleProperty("idjIsolatedQa").orNull) {
-                "true" -> applicationIdSuffix = ".legadoport"
-                "mac" -> applicationIdSuffix = ".legadoportmac" // separate local signer; preserve existing QA/user apps
+                "true" -> applicationIdSuffix = ".idjqa"
+                "mac" -> applicationIdSuffix = ".idjqamac" // separate local signer; preserve existing QA/user apps
             }
         }
     }
@@ -85,7 +84,7 @@ if (withPython) {
     tasks.configureEach { if (name.contains("Python") && name != "copyTVBoxPython") dependsOn(copyTVBoxPython) }
 }
 val copySharedLicenses by tasks.registering(Sync::class) {
-    from(rootProject.file("../STV/Resources/Licenses")) { include("HGCurrentPlayer-*", "Rhino-*", "legado-E-*", "FFmpeg-LGPL-2.1.txt") }
+    from(rootProject.file("../STV/Resources/Licenses")) { include("HGCurrentPlayer-*", "FFmpeg-LGPL-2.1.txt") }
     into(layout.buildDirectory.dir("generated/idj-assets/licenses"))
 }
 tasks.named("preBuild") { dependsOn(copySharedLicenses, copyTVBoxScripts, copyTVBoxPython) }
@@ -130,5 +129,4 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
 }
 
-// Same self-owned Legado port fixtures used by core JVM and iOS tests.
-android.sourceSets.getByName("androidTest").assets.srcDir("../../shared/legado-port")
+android.sourceSets.getByName("androidTest").assets.srcDir("../../shared/tvbox")

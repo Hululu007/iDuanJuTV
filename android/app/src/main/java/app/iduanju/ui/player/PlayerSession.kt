@@ -61,8 +61,8 @@ class PlaybackClock {
 class TrackChoice(val label: String, val detail: String, val selected: Boolean, internal val group: Tracks.Group, internal val index: Int)
 
 /**
- * Everything the one player knows, for every source: short drama, long video, TVBox VOD, TVBox live, novel video
- * books. It owns loading (resolve → open → first frame), lines and qualities, the first-frame watchdog with automatic
+ * Everything the one player knows, for every source: short drama, long video, TVBox VOD, TVBox live.
+ * It owns loading (resolve → open → first frame), lines and qualities, the first-frame watchdog with automatic
  * switching, progress and the sleep timer; the composables only read it and call it. Main thread only.
  */
 @Stable

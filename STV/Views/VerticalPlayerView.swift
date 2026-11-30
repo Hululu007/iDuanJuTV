@@ -511,7 +511,7 @@ struct PlayerScreen: View {
         if suppliedDetail == nil {
             layer.accessibilityIdentifier("player.video").accessibilityValue(fillScreen ? "fill" : "fit")
         } else {
-            layer.accessibilityIdentifier("novel.media.status").modifier(PlayerClockValue(clock: co.clock))
+            layer.accessibilityIdentifier("player.media.status").modifier(PlayerClockValue(clock: co.clock))
         }
     }
 

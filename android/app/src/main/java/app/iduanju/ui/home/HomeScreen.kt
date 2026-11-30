@@ -40,6 +40,8 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +88,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Mirrors iOS HomeSource / HomeTab (HomeView.swift). */
-enum class HomeSource(val label: String) { hongguo("红果"), huangguo("黄果"), ai("AI剧"), channels("频道"), manga("漫画"), novel("小说") }
+enum class HomeSource(val label: String) { hongguo("红果"), huangguo("黄果"), ai("AI剧"), channels("频道"), manga("漫画") }
 
 sealed class HomeTab(val subLabel: String) {
     data class Hongguo(val g: HGRankGenre) : HomeTab(
@@ -162,15 +164,11 @@ private fun homePages(): List<HomePageRef> {
     val app = IdjApp.instance
     val adult = app.cms.adultUnlocked
     fun built(s: HomeSource) = HomePageRef(s.name, s.label, s)
-    val novelPrefs = app.getSharedPreferences("novel", android.content.Context.MODE_PRIVATE)
-    val hasNovel = (novelPrefs.getString("sources", "[]") ?: "[]").length > 2 ||
-        (novelPrefs.getString("books", "[]") ?: "[]").length > 2
     return buildList {
         app.cms.visibleSites.filterNot { it.origin.equals("TVBox", ignoreCase = true) || it.origin.startsWith("TVBox") }.forEach { add(HomePageRef("cms:" + it.key, it.name, it)) }
         app.plugins.visible(adult).filter { it.type == "video" || it.type == "shortdrama" }.forEach { add(HomePageRef("plugin:" + it.id, it.name, it)) }
         if (app.tg.visible(adult).isNotEmpty()) add(built(HomeSource.channels))
         if (app.manga.providers.isNotEmpty()) add(built(HomeSource.manga))
-        if (hasNovel) add(built(HomeSource.novel))
     }
 }
 
@@ -193,12 +191,11 @@ internal fun rootBottomInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (LocalLayoutMetrics.current.useRail) 8.dp else 72.dp
 
 @Composable
-fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay: (String) -> Unit = {}, onOpenManga: (String) -> Unit = {}, onImmersiveChanged: (Boolean) -> Unit = {}) {
+fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay: (String) -> Unit = {}, onOpenManga: (String) -> Unit = {}) {
     val c = IdjThemeColors
     val pages by remember { derivedStateOf { homePages() } }
     if (pages.isEmpty()) {
         val go = app.iduanju.ui.LocalNavigate.current
-        LaunchedEffect(Unit) { onImmersiveChanged(false) }
         Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(bottom = rootBottomInset()), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.padding(horizontal = 28.dp),
@@ -214,7 +211,6 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                 GlassButton("导入插件 / 订阅", onClick = { go("plugins") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton("导入 TVBox", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("tvbox/config") })
-                    GlassButton("小说/书源", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("novel") })
                     GlassButton("添加频道", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("channels") })
                 }
             }
@@ -231,14 +227,14 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
     val scrolled = remember { mutableStateMapOf<String, Boolean>() }
     val current by remember { derivedStateOf { pages[pager.currentPage.coerceIn(0, pages.size - 1)] } }
     val density = LocalDensity.current
-    // 漫画 / 小说 own their lists, so their scroll is followed from outside; the other feeds report it (ReportScrolled).
+    // 漫画 owns its list, so its scroll is followed from outside; the other feeds report it (ReportScrolled).
     val feedScrollConnection = remember(density) {
         val offsets = HashMap<String, Float>()
         val threshold = with(density) { 8.dp.toPx() }
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                 val page = current
-                if (page.target != HomeSource.manga && page.target != HomeSource.novel) return Offset.Zero
+                if (page.target != HomeSource.manga) return Offset.Zero
                 val v = ((offsets[page.key] ?: 0f) - consumed.y).coerceAtLeast(0f)
                 offsets[page.key] = v
                 if ((scrolled[page.key] == true) != (v > threshold)) scrolled[page.key] = v > threshold
@@ -246,11 +242,15 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
             }
         }
     }
-    var novelFullScreen by remember { mutableStateOf(false) }
-    val immersive by remember { derivedStateOf { current.target == HomeSource.novel && novelFullScreen } }
-    LaunchedEffect(immersive) { onImmersiveChanged(immersive) }
-    DisposableEffect(Unit) { onDispose { onImmersiveChanged(false) } }
     val pinned by remember { derivedStateOf { scrolled[current.key] == true } }
+    // TV：进首页把初始焦点放到搜索胶囊上，用户一按方向键就能看到焦点环（10-foot UI 的基本可用性）。
+    val tvInitialFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(pages.size) {
+        if (pages.isNotEmpty() && LocalTvMode.current) {
+            kotlinx.coroutines.delay(160)
+            runCatching { tvInitialFocus.requestFocus() }
+        }
+    }
 
     // Local backdrop of what sits behind the header: page colour + ambient glow. The header is a sibling drawn on top
     // of this layer, so its search capsule gets real drawBackdrop lens refraction (LIQUID) / blur (FROSTED). The
@@ -262,9 +262,9 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxSize().layerBackdrop(homeBackdrop)) { AmbientGlow(visible = !pinned) }
-        Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // header: search + filter capsule
-            if (!immersive) Column(Modifier.dsPinned(pinned).padding(top = 6.dp)) {
+            Column(Modifier.dsPinned(pinned).padding(top = 6.dp)) {
                 Row(
                     Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(IntrinsicSize.Min)
                         // same glass material as the dock / detail chrome (follows 我的 → 玻璃质感)
@@ -272,7 +272,9 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                         .heightIn(min = 46.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(Modifier.weight(1f).fillMaxHeight().testTag("home.search").pressClick(0.98f, label = "搜索", onClick = onSearch).padding(start = 16.dp),
+                    Row(Modifier.weight(1f).fillMaxHeight().testTag("home.search")
+                        .then(Modifier.focusRequester(tvInitialFocus))
+                        .pressClick(0.98f, label = "搜索", onClick = onSearch).padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
@@ -292,7 +294,7 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                     scope.launch { pager.animateScrollToPage(page) }
                 }
             }
-            HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), userScrollEnabled = !immersive, beyondViewportPageCount = 0,
+            HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), beyondViewportPageCount = 0,
                 key = { pages.getOrNull(it)?.key ?: it }) { index ->
                 val page = pages.getOrElse(index) { pages.first() }
                 val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
@@ -302,7 +304,6 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                         is PluginStore.Installed -> PluginFeedPage(target, onOpenDetail)
                         HomeSource.huangguo -> app.iduanju.huangguo.HuangguoFeedPage(onOpenDetail)
                         HomeSource.manga -> app.iduanju.manga.MangaHomePage(onOpenManga)
-                        HomeSource.novel -> app.iduanju.novel.NovelScreen(onBack = {}, embedded = true, onFullScreenChange = { novelFullScreen = it })
                         HomeSource.channels -> app.iduanju.tg.ChannelFeedPage(onPlay)
                         HomeSource.ai -> AiPage(onOpenDetail)
                         else -> FeedPage(target as HomeSource, onOpenDetail)
@@ -417,7 +418,7 @@ private fun ChannelBar(items: List<HomePageRef>, selected: Int, onMore: () -> Un
 private fun ChannelTab(label: String, on: Boolean, onClick: () -> Unit) {
     val c = IdjThemeColors
     val bar = animateFloatAsState(if (on) 1f else 0f, DS.select(), label = "channelBar")
-    Box(Modifier.heightIn(min = 44.dp).selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
+    Box(Modifier.heightIn(min = 44.dp).tvFocusHighlight(radius = 10.dp).selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
         .semantics { contentDescription = "home.channel.$label" }, contentAlignment = Alignment.BottomStart) {
         Text(label, color = if (on) c.text else c.secondary,
             fontSize = if (on) 24.sp else 17.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Normal,
@@ -790,6 +791,8 @@ private fun ContinueCard(p: WatchProgress, onOpen: (String) -> Unit, onPlay: (Wa
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).offset(x = 1.dp), tint = c.bg)
                 }
             }
+            // 电视遥控没有长按：直接给一个可见的删除入口（手机端不渲染）。
+            TvActionChip("删除观看记录", Icons.Outlined.Delete, size = 32.dp, tint = c.secondary) { menu = true }
         }
         GlassMenu(menu, { menu = false }) {
             GlassMenuItem("删除观看记录", icon = Icons.Outlined.Delete, destructive = true) { menu = false; IdjApp.instance.library.removeProgress(p.seriesId) }

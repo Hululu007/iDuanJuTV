@@ -37,8 +37,6 @@ enum HomeSource: Hashable, Identifiable {
     case channels
     /// 漫画 (MangaHomeView).
     case manga
-    /// 小说 (NovelHomeView: local TXT / EPUB bookshelf).
-    case novel
     var id: String { label }
     var label: String {
         switch self {
@@ -48,7 +46,6 @@ enum HomeSource: Hashable, Identifiable {
         case .site(let s): s.label
         case .channels: "频道"
         case .manga: "漫画"
-        case .novel: "小说"
         }
     }
     @MainActor var subs: [HomeTab] {
@@ -57,7 +54,7 @@ enum HomeSource: Hashable, Identifiable {
         case .huangguo: [.huangguo(.video), .huangguo(.legacy)]
         case .ai: SourceGate.shared.showHuangguo ? [.hongguo(.ai), .huangguo(.ai)] : [.hongguo(.ai)]
         case .site(let s): [.site(s)]
-        case .channels, .manga, .novel: []
+        case .channels, .manga: []
         }
     }
     @MainActor static var all: [HomeSource] {
@@ -69,7 +66,6 @@ enum HomeSource: Hashable, Identifiable {
         var out: [HomeSource] = nonTVBoxSites.map { .site($0) }
         if !TGStore.shared.visibleChannels.isEmpty { out.append(.channels) }
         if MangaSourceID.allCases.contains(where: { !$0.isAdult || g.showAdultManga }) { out.append(.manga) }
-        if !NovelStore.shared.books.isEmpty || !LegadoSourceStore.shared.sources.isEmpty { out.append(.novel) }
         return out
     }
 }
@@ -197,7 +193,7 @@ extension View {
     func homePageInset() -> some View { modifier(HomePageInset()) }
 }
 
-/// 发现页：玻璃搜索栏/筛选 + 来源分类条浮在内容上，下方按来源横滑翻页（红果 / 黄果 / AI剧 / 已开启的长视频站 / 频道 / 漫画 / 小说），
+/// 发现页：玻璃搜索栏/筛选 + 来源分类条浮在内容上，下方按来源横滑翻页（红果 / 黄果 / AI剧 / 已开启的长视频站 / 频道 / 漫画），
 /// 分类条联动（选中项自动滚到居中、指示条跟随）。每页：二级榜单选择 → 竖海报 hero → 真实榜单分段。
 /// 横滑冲突：hero 轮播区域内的横滑归轮播；其它区域横滑翻来源页；首页是根页面，没有系统侧滑返回。
 struct HomeView: View {
@@ -231,7 +227,7 @@ struct HomeView: View {
             } else {
                 TabView(selection: $source) {
                     ForEach(sources) { s in
-                        // `Binding(get:)` reads eagerly, and 频道 / 漫画 / 小说 have no sub boards.
+                        // `Binding(get:)` reads eagerly, and 频道 / 漫画 have no sub boards.
                         HomePage(source: s, tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 }))
                             .environment(\.homeHeader, HomeHeader(active: true, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in if scrolled[s] != v { scrolled[s] = v } }))
                             .tag(s)
@@ -256,8 +252,6 @@ struct HomeView: View {
         .onReceive(Self.sourceChanges) { _ in refreshSources() }
         .task {
             try? await Task.sleep(nanoseconds: 1_200_000_000)
-            await NovelStore.prewarm()
-            await LegadoSourceStore.prewarm()
             refreshSources()
         }
         .onAppear { refreshSources() }
@@ -279,7 +273,6 @@ struct HomeView: View {
                     .buttonStyle(PressScale())
                     HStack(spacing: 12) {
                         NavigationLink(value: Route.tvboxConfig) { MiniButtonLabel(title: "导入 TVBox") }
-                        NavigationLink(value: Route.novel) { MiniButtonLabel(title: "导入小说/书源") }
                         NavigationLink(value: Route.channels) { MiniButtonLabel(title: "添加频道") }
                     }
                     .buttonStyle(PressScale())
@@ -293,7 +286,7 @@ struct HomeView: View {
 
     @MainActor private static let sourceChanges = SourceGate.shared.objectWillChange
         .merge(with: CMSStore.shared.objectWillChange, PluginStore.shared.objectWillChange)
-        .merge(with: TGStore.shared.objectWillChange, NovelStore.shared.objectWillChange, LegadoSourceStore.shared.objectWillChange)
+        .merge(with: TGStore.shared.objectWillChange)
         .debounce(for: .milliseconds(60), scheduler: DispatchQueue.main)
 
     private func refreshSources() {
@@ -378,7 +371,7 @@ struct HomeView: View {
     }
 }
 
-/// Built only when the pager reaches it: 频道 / 漫画 / 小说 load their stores from disk on first use, and constructing those
+/// Built only when the pager reaches it: 频道 / 漫画 load their stores from disk on first use, and constructing those
 /// views together with the header used to do all of that at launch.
 private struct HomePage: View {
     let source: HomeSource
@@ -387,7 +380,6 @@ private struct HomePage: View {
         switch source {
         case .channels: ChannelFeedView(embedded: true)
         case .manga: MangaHomeView(embedded: true)
-        case .novel: NovelHomeView(embedded: true)
         default: HomeFeedPage(source: source, tab: $tab)
         }
     }

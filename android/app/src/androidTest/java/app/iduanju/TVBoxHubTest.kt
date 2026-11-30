@@ -1,5 +1,6 @@
 package app.iduanju
 
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -51,7 +52,13 @@ class TVBoxHubTest {
         val b = inst.uiAutomation.takeScreenshot() ?: return
         val o = ByteArrayOutputStream()
         b.compress(Bitmap.CompressFormat.PNG, 100, o)
-        saveNovelEvidence(name, o.toByteArray())
+        saveEvidence(name, o.toByteArray())
+    }
+
+    private fun saveEvidence(name: String, bytes: ByteArray) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("mkdir -p /sdcard/Download/idj-qa")).use { it.readBytes() }
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommandRw("dd of=/sdcard/Download/idj-qa/$name")).use { it.write(bytes) }
     }
 
     private fun hub(dark: Boolean = false) = ui.setContent { IdjTheme(dark) { TVBoxHubScreen(onOpenConfig = {}, onOpenDetail = { opened += it }, onPlay = { s, i -> played += s to i }) } }

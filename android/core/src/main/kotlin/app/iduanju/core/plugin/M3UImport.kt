@@ -10,7 +10,7 @@ import java.util.Base64
 /**
  * In-app port of scripts/source-compat/m3u_to_idj.py: a reviewed, legal extended-M3U channel list becomes a static,
  * permission-scoped idj1 video bundle. Channel URLs are never fetched here, nothing from the list is executed and no
- * cookie is copied. Rejections match the script case by case (shared/legado-port/m3u-cases.json), and main.js is
+ * cookie is copied. Rejections match the script case by case (scripts/source-compat/m3u-cases.json), and main.js is
  * byte-identical to the script's output, so the integrity hash is the same.
  */
 object M3UImport {

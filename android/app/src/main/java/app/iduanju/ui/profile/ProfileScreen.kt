@@ -119,8 +119,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                     LinkRow("漫画", ProfileIcons.manga, trailing = ia.manga.favorites.size.takeIf { it > 0 }?.let { "收藏 $it" }) { go("home/manga") }
                 }
                 RowDivider()
-                LinkRow("小说", ProfileIcons.manga, sub = "TXT、阅读书源、搜索与发现") { go("novel") }
-                RowDivider()
                 LinkRow("下载管理", ProfileIcons.download, trailing = "暂未支持") { notify("Android 版暂不支持离线下载") }
             }
         }
@@ -207,6 +205,8 @@ private fun ContinueCover(p: WatchProgress, onOpen: (String) -> Unit, onRemove: 
             Box(Modifier.size(112.dp, 150.dp).clip(PosterShape).background(c.glass)) {
                 AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(CoverScrim))
+                // 电视遥控没有长按：海报右上角放一个可见的删除入口（手机端不渲染）。
+                TvActionChip("删除观看记录", Icons.Outlined.Delete, Modifier.align(Alignment.TopEnd).padding(6.dp), tint = Color.White, size = 30.dp) { menu = true }
                 Column(Modifier.align(Alignment.BottomCenter).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(p.resumeLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     GlassProgressBar({ p.fraction }, height = 3.dp, colors = IdjDarkColors)
