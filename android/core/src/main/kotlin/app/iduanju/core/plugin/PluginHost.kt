@@ -132,7 +132,7 @@ class PluginHost(
             else -> JSONObject.quote(v.toString())
         }
         return when (name) {
-            "host.version" -> out(JSONObject().put("app", PluginManifest.APP_VERSION).put("spec", "idj1"))
+            "host.version" -> out(JSONObject().put("app", PluginManifest.currentAppVersion()).put("spec", "idj1"))
             "host.has" -> out(str("cap") in setOf("http", "html", "crypto.hash", "crypto.hmac", "crypto.aes", "crypto.rsa", "codec", "m3u8", "storage", "settings", "url"))
             "http.request" -> out(httpRequest(a))
             "http.allowed" -> out(allowed(str("url")))

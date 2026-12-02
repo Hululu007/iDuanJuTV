@@ -292,22 +292,41 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                     scope.launch { pager.animateScrollToPage(page) }
                 }
             }
-            HorizontalPager(pager, Modifier.fillMaxSize().then(if (isTvMode) Modifier else Modifier.nestedScroll(feedScrollConnection)), beyondViewportPageCount = 0,
+            if (isTvMode) {
+                // TV：只组合当前来源页。HorizontalPager 会为「获得焦点的子项」自动翻页，
+                // 订阅/来源一多就会把焦点拉到相邻页，表现为遥控乱窜；频道栏负责切换即可。
+                val page = pages.getOrNull(pager.currentPage.coerceIn(0, pages.size - 1)) ?: pages.first()
+                val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
+                CompositionLocalProvider(LocalFeedScrolled provides report) {
+                    HomePageBody(page, onOpenDetail, onPlay, onOpenManga, Modifier.fillMaxSize())
+                }
+            } else HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), beyondViewportPageCount = 0,
                 key = { pages.getOrNull(it)?.key ?: it }) { index ->
                 val page = pages.getOrElse(index) { pages.first() }
                 val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
                 CompositionLocalProvider(LocalFeedScrolled provides report) {
-                    when (val target = page.target) {
-                        is CMSSite -> SiteFeedPage(target, onOpenDetail)
-                        is PluginStore.Installed -> PluginFeedPage(target, onOpenDetail)
-                        HomeSource.huangguo -> app.iduanju.huangguo.HuangguoFeedPage(onOpenDetail)
-                        HomeSource.manga -> app.iduanju.manga.MangaHomePage(onOpenManga)
-                        HomeSource.channels -> app.iduanju.tg.ChannelFeedPage(onPlay)
-                        HomeSource.ai -> AiPage(onOpenDetail)
-                        else -> FeedPage(target as HomeSource, onOpenDetail)
-                    }
+                    HomePageBody(page, onOpenDetail, onPlay, onOpenManga)
                 }
             }
+        }
+    }
+}
+
+/** One source page's feed. Shared by the TV single-page layout and the touch pager. */
+@Composable
+private fun HomePageBody(
+    page: HomePageRef, onOpenDetail: (String) -> Unit, onPlay: (String) -> Unit,
+    onOpenManga: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        when (val target = page.target) {
+            is CMSSite -> SiteFeedPage(target, onOpenDetail)
+            is PluginStore.Installed -> PluginFeedPage(target, onOpenDetail)
+            HomeSource.huangguo -> app.iduanju.huangguo.HuangguoFeedPage(onOpenDetail)
+            HomeSource.manga -> app.iduanju.manga.MangaHomePage(onOpenManga)
+            HomeSource.channels -> app.iduanju.tg.ChannelFeedPage(onPlay)
+            HomeSource.ai -> AiPage(onOpenDetail)
+            else -> FeedPage(target as HomeSource, onOpenDetail)
         }
     }
 }

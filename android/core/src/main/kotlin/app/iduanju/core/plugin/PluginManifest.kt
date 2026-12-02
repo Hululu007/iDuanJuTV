@@ -49,7 +49,7 @@ data class PluginManifest(
     val httpDomains get() = http
     val mediaDomains get() = media ?: http
 
-    fun problems(appVersion: String = APP_VERSION): List<String> {
+    fun problems(appVersion: String = currentAppVersion()): List<String> {
         val p = ArrayList<String>()
         if (schema != 1) p += "schema 必须为 1"
         if (id.length > 100 || !Regex("^[a-z0-9]+(\\.[a-z0-9-]+){2,}$").matches(id)) p += "id 必须是反向域名形式（小写），如 com.yourname.site"
@@ -73,7 +73,15 @@ data class PluginManifest(
     }
 
     companion object {
+        /** Fallback used only until the app sets [appVersionOverride] from its own versionName. */
         const val APP_VERSION = "1.5.2"
+
+        /** Real running app version (`1.6.52` etc.), published by [app.iduanju.IdjApp] at startup. */
+        @Volatile
+        var appVersionOverride: String? = null
+
+        fun currentAppVersion(): String =
+            appVersionOverride?.takeIf { it.isNotBlank() } ?: APP_VERSION
 
         fun decode(text: String): PluginManifest {
             val o = try { JSONObject(text) } catch (_: Exception) { throw PluginException.invalidManifest(listOf("manifest 不是合法 JSON")) }

@@ -60,6 +60,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 订阅 / 插件的 minAppVersion 校验必须拿到真实版本号，而不是 core 里的兜底常量。
+        app.iduanju.core.plugin.PluginManifest.appVersionOverride = BuildConfig.VERSION_NAME.removeSuffix("-android")
         val tv = app.iduanju.ui.components.isTelevision(this)
         if (tv) {
             startTvInitialization()

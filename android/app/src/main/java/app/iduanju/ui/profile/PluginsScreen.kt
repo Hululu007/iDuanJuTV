@@ -1,5 +1,6 @@
 package app.iduanju.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -105,8 +106,13 @@ fun PluginsScreen(onBack: () -> Unit) {
     val tvFocusChain = remember(subscriptionFocusKeys) {
         listOf(tvUrl, tvFile, tvRefresh) + subscriptionFocusKeys.mapNotNull(subscriptionFocus::get) + tvSubscription
     }
-    fun tvUp(item: FocusRequester): FocusRequester? = tvFocusChain.getOrNull((tvFocusChain.indexOf(item) - 1 + tvFocusChain.size) % tvFocusChain.size)
-    fun tvDown(item: FocusRequester): FocusRequester? = tvFocusChain.getOrNull((tvFocusChain.indexOf(item) + 1) % tvFocusChain.size)
+    fun tvNeighbor(item: FocusRequester, step: Int): FocusRequester? {
+        val i = tvFocusChain.indexOf(item)
+        if (i < 0) return null
+        return tvFocusChain[(i + step).mod(tvFocusChain.size)]
+    }
+    fun tvUp(item: FocusRequester): FocusRequester? = tvNeighbor(item, -1)
+    fun tvDown(item: FocusRequester): FocusRequester? = tvNeighbor(item, +1)
     var qrImport by remember { mutableStateOf<QrImportServer?>(null) }
     var scannedApi by remember { mutableStateOf<String?>(null) }
     var scannedUrl by remember { mutableStateOf<String?>(null) }
@@ -157,6 +163,16 @@ fun PluginsScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    // TV：返回键逐层退出（扫码页 / 输入弹窗 / 删除确认 → 页面返回），不依赖当前焦点所在控件。
+    BackHandler(enabled = isTv && (dialog != null || removing != null || qrImport != null)) {
+        when {
+            qrImport != null -> { qrImport = null; qrReturnDialog?.let { dialog = it }; qrReturnDialog = null }
+            removing != null -> removing = null
+            else -> dialog = null
+        }
+    }
+    BackHandler(enabled = isTv && dialog == null && removing == null && qrImport == null) { onBack() }
 
     val installed = store.plugins.filter { !it.adult || adult }
     val visibleBundled = bundled.filter { !it.second.adult || adult }
@@ -237,14 +253,18 @@ fun PluginsScreen(onBack: () -> Unit) {
                                     Text(s.name.ifEmpty { s.url }, color = c.text, fontSize = if (isTv) 18.sp else 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(s.error ?: s.url, color = if (s.error == null) c.secondary else c.accentWarm, fontSize = if (isTv) 13.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                PlainIconButton(Icons.Outlined.Delete, "删除订阅", modifier = if (isTv && deleteFocus != null) Modifier.focusRequester(deleteFocus).focusProperties { up = tvUp(deleteFocus)!!; down = tvDown(deleteFocus)!! } else Modifier, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
+                                PlainIconButton(Icons.Outlined.Delete, "删除订阅", modifier = if (isTv && deleteFocus != null) Modifier.focusRequester(deleteFocus).focusProperties {
+                                    up = tvUp(deleteFocus) ?: tvBack; down = tvDown(deleteFocus) ?: tvSubscription
+                                } else Modifier, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
                             }
                             val missing = s.plugins.filter { e -> (e.adult != true || adult) && store.plugins.none { p -> p.id == e.id } }
                             if (missing.size > 1) {
                                 val allFocus = subscriptionFocus["$i:${s.url}:all"]
                                 Row(Modifier.fillMaxWidth().padding(end = 10.dp), horizontalArrangement = Arrangement.End) {
                                     TextAction("全部安装（${missing.size}）", enabled = !busy,
-                                        modifier = if (isTv && allFocus != null) Modifier.focusRequester(allFocus).focusProperties { up = tvUp(allFocus)!!; down = tvDown(allFocus)!! } else Modifier) {
+                                        modifier = if (isTv && allFocus != null) Modifier.focusRequester(allFocus).focusProperties {
+                                            up = tvUp(allFocus) ?: tvRefresh; down = tvDown(allFocus) ?: tvSubscription
+                                        } else Modifier) {
                                         run {
                                             var ok = 0
                                             var failed = 0
