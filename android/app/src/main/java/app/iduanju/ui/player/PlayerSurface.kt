@@ -49,8 +49,8 @@ internal fun PlayerSurface(session: PlayerSession, ui: PlayerUi, enhance: Enhanc
     // 画面比例 铺满: a Compose-side zoom of the FIT-sized video. PlayerView.resizeMode = ZOOM only re-lays out the inner
     // AspectRatioFrameLayout, which the AndroidView holder often skips (outer size unchanged), and does nothing visible
     // for 9:16 sources that already match the screen or carry baked-in letterbox bars.
-    val target = remember(ui.fill, session.videoAspect, aspect) {
-        if (!ui.fill) 1f
+    val target = remember(ui.tvMode, ui.fill, session.videoAspect, aspect) {
+        if (ui.tvMode || !ui.fill) 1f
         else (if (session.videoAspect > 0f && aspect > 0f) maxOf(aspect / session.videoAspect, session.videoAspect / aspect) else 1.22f).coerceIn(1.18f, 2.4f)
     }
     val zoom = animateFloatAsState(target, tween(Motion.MEDIUM), label = "videoZoom")
@@ -79,7 +79,7 @@ private fun VideoView(session: PlayerSession, enhance: EnhanceState, modifier: M
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                 setKeepContentOnPlayerReset(true)
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                resizeMode = if (session.isTvPlayback && session.fillVideo && session.videoAspect >= 1f) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 subtitleView?.apply {
                     setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
@@ -97,6 +97,7 @@ private fun VideoView(session: PlayerSession, enhance: EnhanceState, modifier: M
             // Re-run on every new video size: the aspect-ratio frame inside must be laid out again.
             session.videoAspect
             if (view.player !== session.player) view.player = session.player
+            view.resizeMode = if (session.isTvPlayback && session.fillVideo && session.videoAspect >= 1f) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
             view.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.requestLayout()
             val tv = view.videoSurfaceView as? android.view.TextureView
             tv?.isOpaque = false

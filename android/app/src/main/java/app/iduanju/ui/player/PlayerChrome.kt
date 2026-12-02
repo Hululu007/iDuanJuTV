@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -46,6 +48,7 @@ import app.iduanju.ui.components.GlassButton
 import app.iduanju.ui.components.GlassIconButton
 import app.iduanju.ui.components.GlassSpinner
 import app.iduanju.ui.components.Motion
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjDarkColors
@@ -170,6 +173,7 @@ internal fun CenterTransport(session: PlayerSession, dims: PlayerDimens, visible
 internal fun BottomConsole(
     session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, label: String, enabled: Boolean, seekPreview: SeekPreviewState, backdrop: Backdrop?,
     alpha: () -> Float, canToggleOrientation: Boolean, onOrientation: () -> Unit, modifier: Modifier = Modifier,
+    tvMenuFocus: FocusRequester? = null,
 ) {
     val d = session.detail
     Column(modifier.navigationBarsPadding().padding(horizontal = dims.pad).padding(bottom = if (dims.wide) 16.dp else 6.dp)
@@ -184,11 +188,11 @@ internal fun BottomConsole(
         if (session.live && !dims.wide) LiveProgramLine(session, Modifier.padding(horizontal = 6.dp).padding(bottom = 10.dp))
         Column(Modifier.fillMaxWidth()
             .then(if (dims.wide) Modifier.glassSurface(RoundedCornerShape(26.dp), backdrop = backdrop, dark = true, base = PlayerGlass, shadowRadius = 16.dp, fallbackAlpha = 0.44f)
-                .padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.padding(horizontal = 6.dp))
+                .padding(horizontal = 16.dp, vertical = if (LocalTvMode.current) 14.dp else 10.dp) else Modifier.padding(horizontal = 6.dp))
             // swallow taps on the console background so they never toggle the HUD underneath
             .pointerInput(Unit) { detectTapGestures { } }) {
             if (session.live) {
-                LiveControls(session, ui, dims, enabled, canToggleOrientation, onOrientation)
+                LiveControls(session, ui, dims, enabled, canToggleOrientation, onOrientation, tvMenuFocus)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -210,7 +214,7 @@ internal fun BottomConsole(
                         HudIcon(if (dims.landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, if (dims.landscape) "退出全屏" else "横屏全屏", onOrientation)
                     }
                 }
-                if (session.channelList) ReplayControls(session, ui, dims, enabled) else VodControls(session, ui, dims, enabled)
+                if (session.channelList) ReplayControls(session, ui, dims, enabled, tvMenuFocus) else VodControls(session, ui, dims, enabled, tvMenuFocus)
             }
         }
     }
@@ -218,7 +222,7 @@ internal fun BottomConsole(
 
 /** Playback actions only. 画面比例 / AI 超分 / SDR→HDR / 定时 / 连播 live solely in 更多设置 (top-right ⋯). */
 @Composable
-private fun VodControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean) {
+private fun VodControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, tvMenuFocus: FocusRequester? = null) {
     val speed = speedText(session.speed)
     val quality = session.quality?.takeIf { it.length <= 8 } ?: session.tags.res
     val dm = session.danmakuCapable
@@ -227,13 +231,13 @@ private fun VodControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens
     if (dims.landscape) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SkipIntro(session, enabled)
         Spacer(Modifier.weight(1f))
-        LandChip(Icons.Filled.GridView, episodesWord, null, ui.panel == PlayerPanel.Episodes, enabled) { ui.toggle(PlayerPanel.Episodes) }
+        LandChip(Icons.Filled.GridView, episodesWord, null, ui.panel == PlayerPanel.Episodes, enabled, tvMenuFocus = tvMenuFocus) { ui.toggle(PlayerPanel.Episodes) }
         LandChip(Icons.Filled.Speed, "倍速", speed, ui.panel == PlayerPanel.Speed || session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
         LandChip(Icons.Filled.HighQuality, "画质", quality, ui.panel == PlayerPanel.Quality, enabled) { ui.toggle(PlayerPanel.Quality) }
         LandChip(Icons.Filled.Subtitles, "弹幕", if (dm) (if (ui.danmaku) "开" else "关") else null, dm && ui.danmaku, enabled && dm) { danmaku() }
         LandChip(Icons.Filled.ClosedCaption, "音轨字幕", null, ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
     } else Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        ActionBtn(Icons.Filled.GridView, episodesWord, null, ui.panel == PlayerPanel.Episodes, false, enabled) { ui.toggle(PlayerPanel.Episodes) }
+        ActionBtn(Icons.Filled.GridView, episodesWord, null, ui.panel == PlayerPanel.Episodes, false, enabled, tvMenuFocus = tvMenuFocus) { ui.toggle(PlayerPanel.Episodes) }
         ActionBtn(Icons.Filled.Speed, "倍速", speed, ui.panel == PlayerPanel.Speed, session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
         ActionBtn(Icons.Filled.HighQuality, "画质", quality, ui.panel == PlayerPanel.Quality, false, enabled) { ui.toggle(PlayerPanel.Quality) }
         ActionBtn(Icons.Filled.Subtitles, "弹幕", if (dm) (if (ui.danmaku) "开" else "关") else null, false, dm && ui.danmaku, enabled && dm) { danmaku() }
@@ -394,24 +398,26 @@ internal fun CircleBtn(icon: ImageVector, label: String, enabled: Boolean = true
 
 /** Landscape console chip: icon + title + value; accent capsule when on. Plain wells: the console is the glass. */
 @Composable
-internal fun LandChip(icon: ImageVector, title: String, value: String?, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun LandChip(icon: ImageVector, title: String, value: String?, on: Boolean, enabled: Boolean, tvMenuFocus: FocusRequester? = null, onClick: () -> Unit) {
     val pc = IdjDarkColors
-    Row(Modifier.heightIn(min = 34.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-        .clip(CircleShape).background(if (on) pc.accentSoft else Color.White.copy(0.10f))
-        .border(0.8.dp, if (on) pc.accentLine else Color.White.copy(0.12f), CircleShape)
-        .pressClick(enabled = enabled, label = title + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = 13.dp, vertical = 5.dp),
+    val isTv = LocalTvMode.current
+    val shape = if (isTv) RoundedCornerShape(12.dp) else CircleShape
+    Row((if (tvMenuFocus != null) Modifier.focusRequester(tvMenuFocus) else Modifier).heightIn(min = if (isTv) 48.dp else 34.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        .clip(shape).background(if (on) pc.accentSoft else Color.White.copy(0.10f))
+        .border(0.8.dp, if (on) pc.accentLine else Color.White.copy(0.12f), shape)
+        .pressClick(enabled = enabled, label = title + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = if (isTv) 18.dp else 13.dp, vertical = if (isTv) 9.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon, null, tint = if (on) pc.accent else Color.White, modifier = Modifier.size(17.dp))
-        Text(title + (value?.let { " $it" } ?: ""), color = if (on) pc.accent else Color.White.copy(0.86f), fontSize = 13.sp, maxLines = 1, softWrap = false)
+        Icon(icon, null, tint = if (on) pc.accent else Color.White, modifier = Modifier.size(if (isTv) 20.dp else 17.dp))
+        Text(title + (value?.let { " $it" } ?: ""), color = if (on) pc.accent else Color.White.copy(0.86f), fontSize = if (isTv) 16.sp else 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
 /** Portrait action row cell (spec `.pact`): 23 dp icon over an 11 sp caption that carries the current value. */
 @Composable
-internal fun RowScope.ActionBtn(icon: ImageVector, title: String, value: String?, active: Boolean, accent: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun RowScope.ActionBtn(icon: ImageVector, title: String, value: String?, active: Boolean, accent: Boolean, enabled: Boolean, tvMenuFocus: FocusRequester? = null, onClick: () -> Unit) {
     val pc = IdjDarkColors
     val bg by animateColorAsState(if (active) Color.White.copy(0.15f) else Color.Transparent, DS.select(), label = "pact")
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(bg)
+    Column((if (tvMenuFocus != null) Modifier.focusRequester(tvMenuFocus) else Modifier).weight(1f).clip(RoundedCornerShape(14.dp)).background(bg)
         .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
         .pressClick(enabled = enabled, label = title + (value?.let { " $it" } ?: ""), onClick = onClick)
         .padding(top = 7.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

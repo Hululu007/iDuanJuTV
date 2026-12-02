@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
@@ -46,10 +47,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -98,9 +103,9 @@ object DS {
 /** `.card`: fill + 1 dp border; light mode adds the soft shadow. */
 @Composable
 fun Modifier.dsCard(radius: Dp = 20.dp): Modifier {
-    val c = IdjThemeColors; val s = RoundedCornerShape(radius)
+    val c = IdjThemeColors; val s = RoundedCornerShape(radius); val isTv = LocalTvMode.current
     return this
-        .then(if (!c.dark) Modifier.shadow(14.dp, s, ambientColor = c.shadowSoft, spotColor = Color.Black.copy(0.10f)) else Modifier)
+        .then(if (!isTv && !c.dark) Modifier.shadow(14.dp, s, ambientColor = c.shadowSoft, spotColor = Color.Black.copy(0.10f)) else Modifier)
         .clip(s).background(c.card).border(1.dp, c.cardBorder, s)
 }
 
@@ -108,11 +113,12 @@ fun Modifier.dsCard(radius: Dp = 20.dp): Modifier {
 @Composable
 fun Modifier.dsBar(radius: Dp, haze: HazeState? = null): Modifier {
     val c = IdjThemeColors; val s = RoundedCornerShape(radius)
-    val blur = haze != null && android.os.Build.VERSION.SDK_INT >= 31
+    val isTv = LocalTvMode.current
+    val blur = !isTv && haze != null && android.os.Build.VERSION.SDK_INT >= 31
     return this
-        .shadow(20.dp, s, ambientColor = c.barShadow, spotColor = c.barShadow)
+        .then(if (!isTv) Modifier.shadow(20.dp, s, ambientColor = c.barShadow, spotColor = c.barShadow) else Modifier)
         .clip(s)
-        .then(if (blur) Modifier.hazeEffect(haze!!, HazeStyle(c.bar, emptyList(), 22.dp, noiseFactor = 0f)) else Modifier.background(c.sheet.copy(alpha = 0.94f)))
+        .then(if (blur) Modifier.hazeEffect(haze!!, HazeStyle(c.bar, emptyList(), 22.dp, noiseFactor = 0f)) else Modifier.background(c.bar))
         .background(if (blur) Color.Transparent else c.bar)
         .border(1.dp, c.glassBorder, s)
 }
@@ -121,13 +127,14 @@ fun Modifier.dsBar(radius: Dp, haze: HazeState? = null): Modifier {
 @Composable
 fun Modifier.dsPinned(on: Boolean, haze: HazeState? = null): Modifier {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     val a by animateFloatAsState(if (on) 1f else 0f, label = "pin")
-    val blur = haze != null && android.os.Build.VERSION.SDK_INT >= 31 && on
+    val blur = !isTv && haze != null && android.os.Build.VERSION.SDK_INT >= 31 && on
     return this
         .then(if (blur) Modifier.hazeEffect(haze!!, HazeStyle(c.pin, emptyList(), 20.dp, noiseFactor = 0f)) else Modifier)
         .drawWithContent {
-            drawRect(if (blur) Color.Transparent else c.bg.copy(alpha = 0.96f * a))
-            drawRect(c.pin.copy(alpha = c.pin.alpha * a))
+            drawRect(if (blur) Color.Transparent else if (isTv) c.bg else c.bg.copy(alpha = 0.96f * a))
+            drawRect(if (isTv) c.bar else c.pin.copy(alpha = c.pin.alpha * a))
             drawRect(c.hairline.copy(alpha = c.hairline.alpha * a), topLeft = Offset(0f, size.height - 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
             drawContent()
         }
@@ -136,6 +143,7 @@ fun Modifier.dsPinned(on: Boolean, haze: HazeState? = null): Modifier {
 /** radial-gradient(130% 100% at 25% -8%, c0 0, c1 36–40 %, transparent 72 %) over the top 380 dp. */
 @Composable
 fun AmbientGlow(cool: Boolean = false, visible: Boolean = true, modifier: Modifier = Modifier) {
+    if (LocalTvMode.current) return
     val c = IdjThemeColors
     val cs = if (cool) c.ambientCool else c.ambientWarm
     val a by animateFloatAsState(if (visible) 1f else 0f, label = "amb")
@@ -147,6 +155,10 @@ fun AmbientGlow(cool: Boolean = false, visible: Boolean = true, modifier: Modifi
 /** [DSPage]'s ground and glow as a background, for screens whose root is a Column rather than a Box. */
 @Composable
 fun Modifier.dsAmbient(cool: Boolean = false): Modifier {
+    if (LocalTvMode.current) {
+        val bg = IdjThemeColors.bg
+        return drawBehind { drawRect(bg) }
+    }
     val c = IdjThemeColors
     val cs = if (cool) c.ambientCool else c.ambientWarm
     return drawBehind {
@@ -163,8 +175,9 @@ private fun ambientBrush(cs: List<Color>, cool: Boolean, width: Float, height: F
 /** Page ground + top glow. */
 @Composable
 fun DSPage(cool: Boolean = false, glow: Boolean = true, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val isTv = LocalTvMode.current
     Box(modifier.fillMaxSize().background(IdjThemeColors.bg)) {
-        AmbientGlow(cool, glow)
+        if (!isTv) AmbientGlow(cool, glow)
         content()
     }
 }
@@ -172,13 +185,33 @@ fun DSPage(cool: Boolean = false, glow: Boolean = true, modifier: Modifier = Mod
 @Composable
 fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(IdjThemeColors.hairline))
 
+/** One activation target for TV: the focused node handles D-pad OK directly; touch devices keep clickable semantics. */
+fun Modifier.tvRemoteClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+    val tv = LocalTvMode.current
+    if (!tv) return@composed clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    focusable(enabled = enabled)
+        .onKeyEvent { event ->
+            if (enabled && event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                event.nativeKeyEvent.repeatCount == 0 && event.nativeKeyEvent.keyCode in setOf(
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                    android.view.KeyEvent.KEYCODE_ENTER,
+                    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    android.view.KeyEvent.KEYCODE_BUTTON_A,
+                )) {
+                onClick()
+                true
+            } else false
+        }
+        .semantics { role = Role.Button }
+}
+
 /** Press feedback (spec "按下"): scale 0.96 and 85 % opacity. The animated scale is read in the layer block only. */
 fun Modifier.pressClick(scale: Float = 0.96f, enabled: Boolean = true, label: String? = null, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
-    // TV 遥控焦点高亮必须排在 clickable 之前，onFocusChanged 才能挂到它创建的 focus target 上。
+    // TV clickable nodes need an explicit focus target on older Compose/TV builds.
     this.tvFocusHighlight(enabled = enabled)
         .pressScale(src, scale, 0.85f)
-        .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
+        .tvRemoteClick(enabled = enabled, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
 
@@ -207,7 +240,9 @@ fun Modifier.pressWash(source: InteractionSource): Modifier {
 @Composable
 fun Modifier.rowClick(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
-    return this.tvFocusHighlight(enabled = enabled).pressWash(src).clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
+    return this.tvFocusHighlight(enabled = enabled)
+        .pressWash(src)
+        .tvRemoteClick(enabled = enabled, onClick = onClick)
 }
 
 // MARK: level 1 — underline tabs (`.ttabs`)
@@ -252,13 +287,16 @@ private fun scaledHeight(base: Dp): Dp = base * LocalDensity.current.fontScale.c
 @Composable
 fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val c = IdjThemeColors
-    val liquid = GlassStylePref.style == GlassStyle.LIQUID
+    val isTv = LocalTvMode.current
+    val liquid = !isTv && GlassStylePref.style == GlassStyle.LIQUID
     val idx = items.indexOf(selected).coerceAtLeast(0)
     val trackShape = RoundedCornerShape(14.dp)
     val thumbShape = RoundedCornerShape(11.dp)
     // Dark mode: the track *darkens* what is behind it (smoked glass) with only a hairline sheen and rim — stacking
     // white fills / sheens / rims here used to add up to a milky-white bar on the dark page.
-    val track = if (c.dark) {
+    val track = if (isTv) {
+        Modifier.clip(trackShape).background(if (c.dark) Color(0xFF202329) else Color(0xFFE7E9ED)).border(1.dp, if (c.dark) Color.White.copy(0.12f) else Color.Black.copy(0.10f), trackShape)
+    } else if (c.dark) {
         Modifier.clip(trackShape)
             .background(Color.Black.copy(alpha = if (liquid) 0.26f else 0.32f))
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.05f), 0.35f to Color.Transparent))
@@ -275,8 +313,8 @@ fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelec
         val w = maxWidth / items.size.coerceAtLeast(1)
         val x by animateDpAsState(w * idx, DS.select(), label = "seg")
         Box(Modifier.offset(x = x).width(w).fillMaxHeight()
-            .then(if (!c.dark) Modifier.shadow(if (liquid) 2.dp else 3.dp, thumbShape, ambientColor = c.shadowThumb, spotColor = c.shadowThumb) else Modifier)
-            .then(when {
+            .then(if (!isTv && !c.dark) Modifier.shadow(if (liquid) 2.dp else 3.dp, thumbShape, ambientColor = c.shadowThumb, spotColor = c.shadowThumb) else Modifier)
+            .then(if (isTv) Modifier.clip(thumbShape).background(if (c.dark) Color(0xFF424854) else Color.White).border(1.dp, c.accent.copy(alpha = 0.65f), thumbShape) else when {
                 // a clear glass lens with a crisp top highlight — never a frosted white slab
                 c.dark -> Modifier.clip(thumbShape)
                     .background(Color.White.copy(alpha = 0.10f))
@@ -303,13 +341,21 @@ fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelec
 @Composable
 fun ToneChip(title: String, on: Boolean, neutral: Boolean = false, small: Boolean = false, count: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = IdjThemeColors
-    val fill by animateColorAsState(if (on) (if (neutral) c.thumb else c.accentSoft) else c.glass, label = "chip")
+    val isTv = LocalTvMode.current
+    val fill by animateColorAsState(if (isTv) {
+        when {
+            on && neutral -> if (c.dark) Color(0xFF424854) else Color(0xFFE2E5EA)
+            on -> if (c.dark) Color(0xFF58405F) else Color(0xFFE7D7EF)
+            c.dark -> Color(0xFF34373F)
+            else -> Color(0xFFE7E9ED)
+        }
+    } else if (on) (if (neutral) c.thumb else c.accentSoft) else c.glass, label = "chip")
     val ink by animateColorAsState(if (on) (if (neutral) c.text else c.accent) else c.secondary, label = "chipInk")
     Row(Modifier
         .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-        .then(if (on && neutral && !c.dark) Modifier.shadow(3.dp, CircleShape, ambientColor = c.shadowThumb, spotColor = c.shadowThumb) else Modifier)
+        .then(if (on && neutral && !c.dark && !isTv) Modifier.shadow(3.dp, CircleShape, ambientColor = c.shadowThumb, spotColor = c.shadowThumb) else Modifier)
         .clip(CircleShape).background(fill)
-        .then(if (on && !neutral) Modifier.border(1.dp, c.accentLine, CircleShape) else Modifier)
+        .then(if (on && !neutral) Modifier.border(1.dp, if (isTv) c.accent.copy(alpha = 0.7f) else c.accentLine, CircleShape) else Modifier)
         .pressClick(0.97f, enabled, onClick = onClick)
         .semantics { selected = on }
         .testTag("chip.$title")
@@ -350,18 +396,19 @@ enum class Tone { Glass, Accent, Overlay }
 
 /** `.cbtn`: 36 dp round button. */
 @Composable
-fun RoundIconButton(icon: ImageVector, label: String, tone: Tone = Tone.Glass, size: Dp = 36.dp, onClick: () -> Unit) {
+fun RoundIconButton(icon: ImageVector, label: String, tone: Tone = Tone.Glass, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = IdjThemeColors
     val bg = when (tone) { Tone.Accent -> c.accentSoft; Tone.Overlay -> Color.Black.copy(0.30f); Tone.Glass -> c.glass }
     val fg = when (tone) { Tone.Accent -> c.accent; Tone.Overlay -> Color.White; Tone.Glass -> c.text }
     val br = when (tone) { Tone.Accent -> Color.Transparent; Tone.Overlay -> Color.White.copy(0.16f); Tone.Glass -> c.hairline }
-    Box(Modifier.size(size).clip(CircleShape).background(bg).border(1.dp, br, CircleShape).pressClick(label = label, onClick = onClick),
+    // modifier 必须在 pressClick 之前：focusRequester 要挂到 pressClick 里的焦点目标上（与 HomeScreen 同序）。
+    Box(modifier.size(size).clip(CircleShape).background(bg).border(1.dp, br, CircleShape).pressClick(label = label, onClick = onClick),
         contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(18.dp), tint = fg) }
 }
 
 @Composable
-fun BackButton(tone: Tone = Tone.Glass, onClick: () -> Unit) =
-    RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, "返回", tone) { onClick() }
+fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, "返回", tone, modifier = modifier) { onClick() }
 
 /** `.capbtn`: 36 dp capsule. */
 @Composable
@@ -385,13 +432,13 @@ private val PlayGradient = Brush.linearGradient(listOf(Color(0xFF4A90FF), Color(
 fun PillButton(title: String, modifier: Modifier = Modifier, icon: ImageVector? = null, tone: PillTone = PillTone.Accent, small: Boolean = false,
                height: Dp? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     val bg = when (tone) { PillTone.Accent -> c.accent; PillTone.Ink -> c.text; PillTone.White -> Color.White; PillTone.Play -> Color(0xFF3577F5) }
     val fg = when (tone) { PillTone.Accent -> c.onAccent; PillTone.Ink -> c.bg; PillTone.White -> Color(0xFF111317); PillTone.Play -> Color.White }
     val fill = if (tone == PillTone.Play) Modifier
-        .shadow(if (c.dark) 0.dp else 10.dp, CircleShape, ambientColor = Color(0xFF2B62EC), spotColor = Color(0xFF2B62EC))
+        .then(if (!isTv && !c.dark) Modifier.shadow(10.dp, CircleShape, ambientColor = Color(0xFF2B62EC), spotColor = Color(0xFF2B62EC)) else Modifier)
         .clip(CircleShape).background(PlayGradient)
-        // crisp glass rim: bright on top, fading out toward the bottom
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.04f))), CircleShape)
+        .then(if (!isTv) Modifier.border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.04f))), CircleShape) else Modifier)
     else Modifier.clip(CircleShape).background(bg)
     Row(modifier.height(height ?: if (small) 32.dp else 48.dp).then(fill).pressClick(0.98f, enabled, title, onClick)
         .padding(horizontal = if (small) 14.dp else 22.dp), verticalAlignment = Alignment.CenterVertically,

@@ -80,9 +80,15 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
         session.onEffectFailure = { enhance.onFailure() }
         session.onFinalEnded = { nextDrama.onFinalEnded() }
         session.hasSurface = { enhance.textureView?.isAvailable == true }
+        session.isTvPlayback = ui.tvMode
+        session.fillVideo = ui.fill
         nextDrama.onSwitchSeries = { switchSeries(it) }
         session.start()
         onDispose { session.release() }
+    }
+    LaunchedEffect(ui.fill, ui.tvMode) {
+        session.isTvPlayback = ui.tvMode
+        session.fillVideo = ui.fill
     }
     LaunchedEffect(queue?.index, queue?.loading, queue?.failure, queue?.detail) { queue?.let(session::onQueue) }
     LaunchedEffect(session.fixture) {
@@ -123,9 +129,23 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     // TV：焦点钉在播放器根节点上，方向键才会进下面的 onKeyEvent；控制栏收起 / 面板关闭后把焦点收回根节点。
     val isTv = LocalTvMode.current
     val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(isTv) { if (isTv) { delay(120); runCatching { rootFocus.requestFocus() } } }
+    val menuControlFocus = remember { FocusRequester() }
+    LaunchedEffect(isTv) {
+        if (isTv) {
+            ui.locked = false
+            delay(120)
+            runCatching { rootFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(isTv, ui.showChrome, ui.panel, ui.channelDrawer) {
         if (isTv && !ui.showChrome && ui.panel == null && !ui.channelDrawer) runCatching { rootFocus.requestFocus() }
+    }
+    // 直播按菜单键呼出控制栏：焦点若在刚关闭的面板里会被带走，这里钉回根节点，方向键即可走进控制条。
+    LaunchedEffect(ui.tvMenuPulse) {
+        if (isTv && ui.tvMenuPulse > 0) {
+            delay(120)
+            runCatching { menuControlFocus.requestFocus() }
+        }
     }
     Row(
         Modifier.fillMaxSize().background(Color.Black)
@@ -133,7 +153,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
             .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui) else false }
             .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
     ) {
-        PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip.enter() }, onSwitchSeries, {
+        PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip.enter() }, onSwitchSeries, menuControlFocus, {
             val text = if (session.channelList) session.episode?.title.orEmpty() else session.detail?.title.orEmpty()
             if (text.isNotEmpty()) {
                 val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
@@ -147,25 +167,47 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
 
 /**
  * 电视遥控按键（手机端不启用）：
- * 左 / 右 = ±10 s（直播换台）· 上 / 下 = 显隐控制栏 · OK / 播放键 = 播放暂停（顺带调出控制栏）·
- * 菜单键 = 倍速面板 · 媒体下一首 / 上一首 = 切集。返回值 true 表示按键已消费。
+ * 控制栏显示时方向键 / OK 交给控件焦点导航；控制栏隐藏时左 / 右 = ±10 s（直播换台）、上 / 下调出控制栏。
+ * 菜单键 = 呼出控制栏并进入首个控件；播放键 = 播放暂停。
+ * 媒体下一首 / 上一首 = 切集。返回值 true 表示按键已消费。
  */
+private val TV_DPAD_KEYS = setOf(
+    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A,
+)
+
 private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
     if (ui.locked) return false
-    when ((e.nativeKeyEvent as AndroidKeyEvent).keyCode) {
+    val nativeCode = (e.nativeKeyEvent as AndroidKeyEvent).keyCode
+    // When a TV control/panel owns focus, let Compose deliver every D-pad/OK event to that focused target.
+    // The root fallback handles only keys while chrome is hidden or when no panel/drawer is active.
+    val tvChildOwnsFocus = ui.showChrome || ui.panel != null || ui.channelDrawer
+    // Live playback owns directional keys while the live control row is closed; open panels retain D-pad focus navigation.
+    if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null || ui.channelDrawer)) return false
+    if (session.live) {
+        when (nativeCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> { if (session.hasPrev) session.prev(); return true }
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { if (session.hasNext) session.next(); return true }
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { session.switchSource(-1); return true }
+            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { session.switchSource(1); return true }
+        }
+    }
+    when (nativeCode) {
         AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
-            if (session.live) { if (session.hasPrev) session.prev() } else session.seekBy(-10_000L)
+            if (session.live) { session.switchSource(-1) } else session.seekBy(-10_000L)
             ui.showChrome = true
             return true
         }
         AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-            if (session.live) { if (session.hasNext) session.next() } else session.seekBy(10_000L)
+            if (session.live) { session.switchSource(1) } else session.seekBy(10_000L)
             ui.showChrome = true
             return true
         }
-        // 控制栏已显示时不消费上下键，让焦点在控制栏 / 面板内部移动。
+        // TV live uses up/down for channels; VOD keeps up/down to reveal the hidden control bar.
         AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
             if (!ui.showChrome) { ui.showChrome = true; return true }
             return false
@@ -183,7 +225,11 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
             }
         }
         AndroidKeyEvent.KEYCODE_MENU -> {
-            if (ui.panel == PlayerPanel.Speed) ui.panel = null else { ui.showChrome = true; ui.panel = PlayerPanel.Speed }
+            // 对齐 FongMi onMenu → showControl：所有播放模式统一呼出控制栏并落焦到首个控制项。
+            ui.panel = null
+            ui.channelDrawer = false
+            ui.showChrome = true
+            ui.tvMenuPulse++
             return true
         }
         AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE, AndroidKeyEvent.KEYCODE_HEADSETHOOK -> {
@@ -206,20 +252,22 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
 @Composable
 private fun PlayerStage(
     session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, nextDrama: NextDramaController, hud: GestureHud, seekPreview: SeekPreviewState, dims: PlayerDimens,
-    inPip: Boolean, label: String, activity: Activity?, padCapable: Boolean, onBack: () -> Unit, onPip: () -> Unit, onSwitchSeries: (String) -> Unit, onCopyTitle: () -> Unit, modifier: Modifier,
+    inPip: Boolean, label: String, activity: Activity?, padCapable: Boolean, onBack: () -> Unit, onPip: () -> Unit, onSwitchSeries: (String) -> Unit,
+    menuControlFocus: FocusRequester, onCopyTitle: () -> Unit, modifier: Modifier,
 ) {
     BoxWithConstraints(modifier.background(Color.Black).clipToBounds()) {
+        val isTv = LocalTvMode.current
         val aspect = if (constraints.maxHeight > 0) constraints.maxWidth.toFloat() / constraints.maxHeight else 0.5625f
         val height = constraints.maxHeight.toFloat()
         val controls = !inPip && (ui.showChrome || ui.panel != null || ui.channelDrawer || session.error != null || nextDrama.countdownOn)
         // One backdrop layer for every glass surface over the video; recorded only while one of them shows.
         val layer = rememberLayerBackdrop { drawRect(Color.Black); drawContent() }
-        val backdrop: Backdrop? = if (controls) layer else null
-        Box(Modifier.fillMaxSize().then(if (controls) Modifier.layerBackdrop(layer) else Modifier)) {
+        val backdrop: Backdrop? = if (controls && !isTv) layer else null
+        Box(Modifier.fillMaxSize().then(if (controls && !isTv) Modifier.layerBackdrop(layer) else Modifier)) {
             PlayerSurface(session, ui, enhance, aspect, height, nextDrama, Modifier.fillMaxSize())
             DanmakuLayer(session, ui, dims, inPip)
         }
-        GestureLayer(session, ui, hud, nextDrama, activity, inPip, Modifier.fillMaxSize())
+        if (!isTv) GestureLayer(session, ui, hud, nextDrama, activity, inPip, Modifier.fillMaxSize())
         if (inPip) return@BoxWithConstraints
 
         PlayerStatus(session, backdrop)
@@ -241,11 +289,11 @@ private fun PlayerStage(
                 canToggleOrientation = !(dims.tablet && dims.landscape && ui.manualLandscape != true),
                 onOrientation = { setLandscape(activity, ui, !dims.landscape) },
                 modifier = Modifier.align(Alignment.BottomCenter),
+                tvMenuFocus = if (isTv) menuControlFocus else null,
             )
         }
-        // Lock on the left edge (landscape / tablet); while locked it is the only control (kept even if the device
-        // rotated to phone portrait while locked, so it can always be undone).
-        if ((dims.wide || ui.locked) && ui.panel == null && present) Box(Modifier.align(Alignment.CenterStart).padding(start = dims.pad).graphicsLayer { this.alpha = fade.value }) {
+        // Screen lock is a phone/tablet interaction; TV hides the lock control entirely.
+        if (!LocalTvMode.current && (dims.wide || ui.locked) && ui.panel == null && present) Box(Modifier.align(Alignment.CenterStart).padding(start = dims.pad).graphicsLayer { this.alpha = fade.value }) {
             CircleBtn(if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (ui.locked) "解锁" else "锁屏", ui.showChrome, dims.button, dims.buttonIcon,
                 tint = if (ui.locked) IdjDarkColors.accent else Color.White) {
                 ui.locked = !ui.locked

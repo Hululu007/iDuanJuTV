@@ -20,7 +20,7 @@ class TvPlayerKeyContractTest {
     fun ordering_keyDownGateBeforeLockedBeforeKeys() {
         val keyDown = indexOf("if (e.type != KeyEventType.KeyDown) return false")
         val locked = indexOf("if (ui.locked) return false")
-        val whenStart = indexOf("when ((e.nativeKeyEvent as AndroidKeyEvent).keyCode)")
+        val whenStart = indexOf("when (nativeCode)")
         assertTrue("KeyDown 门禁必须最先", keyDown < locked && locked < whenStart)
     }
 
@@ -33,7 +33,27 @@ class TvPlayerKeyContractTest {
     }
 
     @Test
-    fun upDown_onlyConsumeWhenChromeHidden() {
+    fun liveHiddenChrome_usesFongMiDirectionMap() {
+        assertTrue(body.contains("KEYCODE_DPAD_UP -> { if (session.hasPrev) session.prev(); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_DOWN -> { if (session.hasNext) session.next(); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_LEFT -> { session.switchSource(-1); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_RIGHT -> { session.switchSource(1); return true }"))
+        assertTrue(body.contains("(!session.live || ui.panel != null || ui.channelDrawer)"))
+        val session = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerSession.kt")
+        assertTrue(session.contains("fun switchSource(direction: Int = 1)"))
+        assertTrue(session.contains("(lineIndex + direction).mod(lines.size)"))
+    }
+
+    @Test
+    fun liveKeyDirections_areUpDownChannelsLeftRightSources() {
+        assertTrue(body.contains("KEYCODE_DPAD_UP -> { if (session.hasPrev) session.prev(); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_DOWN -> { if (session.hasNext) session.next(); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_LEFT -> { session.switchSource(-1); return true }"))
+        assertTrue(body.contains("KEYCODE_DPAD_RIGHT -> { session.switchSource(1); return true }"))
+    }
+
+    @Test
+    fun upDown_vodOnlyRevealHiddenChrome() {
         indexOf("if (!ui.showChrome) { ui.showChrome = true; return true }")
     }
 
@@ -46,9 +66,39 @@ class TvPlayerKeyContractTest {
     }
 
     @Test
-    fun menu_opensSpeedPanel() {
-        indexOf("KeyEvent.KEYCODE_MENU ->")
-        indexOf("PlayerPanel.Speed")
+    fun menu_opensFongMiControlBar_forAllPlaybackModes() {
+        indexOf("AndroidKeyEvent.KEYCODE_MENU ->")
+        val start = body.indexOf("AndroidKeyEvent.KEYCODE_MENU ->")
+        val branch = body.substring(start, body.indexOf("return true", start))
+        assertTrue("MENU 必须呼出控制栏", branch.contains("ui.showChrome = true"))
+        assertTrue("MENU 必须关闭当前面板", branch.contains("ui.panel = null"))
+        assertTrue("MENU 必须关闭频道抽屉", branch.contains("ui.channelDrawer = false"))
+        assertTrue("MENU 必须打焦点脉冲", branch.contains("ui.tvMenuPulse++"))
+        assertTrue("控制栏行为不按直播/点播分支", !branch.contains("if (session.live)"))
+        assertTrue("方向键菜单不应继续压成手机式 10 秒处理", !branch.contains("PlayerPanel.Speed"))
+    }
+
+    @Test
+    fun menuPulse_targetsFirstVisibleControl_andTvHasNoLockButton() {
+        val src = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt")
+        assertTrue("MENU 脉冲请求控制项焦点", src.contains("menuControlFocus.requestFocus()"))
+        assertTrue("MENU 焦点只在 TV 播放栏生效", src.contains("tvMenuFocus = if (isTv) menuControlFocus else null"))
+        val stage = TvRepo.methodBody(src, "private fun PlayerStage(")
+        assertTrue("屏幕锁定按钮必须排除 TV", stage.contains("if (!LocalTvMode.current && (dims.wide || ui.locked)"))
+    }
+
+    @Test
+    fun visibleChromeGivesAllDpadAndOkEventsToFocusedControls() {
+        indexOf("val tvChildOwnsFocus = ui.showChrome || ui.panel != null || ui.channelDrawer")
+        indexOf("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null || ui.channelDrawer)) return false")
+        assertTrue(TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt").contains("private val TV_DPAD_KEYS = setOf"))
+    }
+
+    @Test
+    fun tvPlayerSkipsBackdropCapture() {
+        val src = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt")
+        assertTrue(src.contains("val backdrop: Backdrop? = if (controls && !isTv) layer else null"))
+        assertTrue(src.contains("if (controls && !isTv) Modifier.layerBackdrop(layer) else Modifier"))
     }
 
     @Test

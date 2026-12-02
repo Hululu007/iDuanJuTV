@@ -159,7 +159,7 @@ fun FeedGrid(key: String, cats: List<Pair<String, String>>, load: (String, Int) 
     val cols = LocalLayoutMetrics.current.posterCols
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     val pageColor = c.bg
-    val gridBackdrop = rememberLayerBackdrop {
+    val gridBackdrop = if (LocalTvMode.current) null else rememberLayerBackdrop {
         drawRect(pageColor)
         drawContent()
     }
@@ -167,7 +167,7 @@ fun FeedGrid(key: String, cats: List<Pair<String, String>>, load: (String, Int) 
         GlassPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { more(reset = true) } },
-            modifier = Modifier.fillMaxSize().layerBackdrop(gridBackdrop),
+            modifier = Modifier.fillMaxSize().then(if (gridBackdrop != null) Modifier.layerBackdrop(gridBackdrop) else Modifier),
         ) {
             LazyVerticalGrid(GridCells.Fixed(cols), state = grid, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = rootBottomInset() + 56.dp),
@@ -224,7 +224,7 @@ private fun CategoryChips(cats: List<Pair<String, String>>, selected: Int, state
 
 /** Floating 刷新 disc (iOS `home.dynamic.refresh`), glass over the feed. */
 @Composable
-private fun RefreshDisc(refreshing: Boolean, enabled: Boolean, backdrop: Backdrop, modifier: Modifier, onClick: () -> Unit) {
+private fun RefreshDisc(refreshing: Boolean, enabled: Boolean, backdrop: Backdrop?, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(46.dp).glassSurface(CircleShape, backdrop = backdrop, shadowRadius = 10.dp)
             .pressClick(0.92f, enabled, "刷新列表", onClick),

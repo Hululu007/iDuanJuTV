@@ -246,7 +246,8 @@ fun SearchScreen(
     }
 
     val bgColor = c.bg
-    val searchBackdrop = rememberLayerBackdrop {
+    val isTv = LocalTvMode.current
+    val searchBackdrop = if (isTv) null else rememberLayerBackdrop {
         drawRect(bgColor)
         drawContent()
     }
@@ -264,7 +265,7 @@ fun SearchScreen(
 
     Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
         // Content layer recorded into backdrop for floating Liquid Glass header
-        Box(Modifier.fillMaxSize().layerBackdrop(searchBackdrop).imePadding()) {
+        Box(Modifier.fillMaxSize().then(if (searchBackdrop != null) Modifier.layerBackdrop(searchBackdrop) else Modifier).imePadding()) {
             when {
                 submitted.isNotEmpty() -> {
                     val grid = vm.grid

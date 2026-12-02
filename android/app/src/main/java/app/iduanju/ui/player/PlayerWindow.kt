@@ -25,6 +25,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.iduanju.PipHost
+import app.iduanju.ui.components.LocalTvMode
 
 /** FLAG_KEEP_SCREEN_ON on the hosting window while video plays; cleared on pause, end, error and leaving the player. */
 internal fun keepScreenOn(activity: Activity?, on: Boolean) {
@@ -89,6 +90,10 @@ internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: 
                 WindowCompat.getInsetsController(w, w.decorView).show(WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+    val isTv = LocalTvMode.current
+    BackHandler(enabled = isTv && !ui.locked && ui.panel == null && !ui.channelDrawer && ui.showChrome) {
+        ui.showChrome = false
     }
     BackHandler(enabled = !ui.locked && landscape && ui.manualLandscape == true) { setLandscape(activity, ui, false) }
     BackHandler(enabled = ui.panel != null) { ui.panel = null }

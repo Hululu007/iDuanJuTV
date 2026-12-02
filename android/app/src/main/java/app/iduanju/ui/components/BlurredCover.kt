@@ -55,8 +55,9 @@ internal class SoftBlur(private val radius: Int = 4) : Transformation {
 @Composable
 fun BlurredCover(url: String?, modifier: Modifier = Modifier, alpha: Float = 1f) {
     val ctx = LocalContext.current
-    val req = remember(url) {
-        ImageRequest.Builder(ctx).data(url).size(48, 64).transformations(SoftBlur()).memoryCacheKey("blur:$url")
+    val isTv = LocalTvMode.current
+    val req = remember(url, isTv) {
+        ImageRequest.Builder(ctx).data(url).apply { if (!isTv) size(48, 64).transformations(SoftBlur()) }.memoryCacheKey("blur:$isTv:$url")
             .apply { if (!url.isNullOrEmpty()) placeholderMemoryCacheKey(url) }.build()
     }
     AsyncImage(req, null, modifier, contentScale = ContentScale.Crop, alpha = alpha, filterQuality = FilterQuality.Medium)

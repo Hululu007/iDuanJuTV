@@ -42,6 +42,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,7 +160,7 @@ fun formatCount(n: Long) = HomeFmt.count(n)
 /** One home page: a built-in source, a 采集站 or a plugin. [key] is stable across label / order changes. */
 private data class HomePageRef(val key: String, val label: String, val target: Any)
 
-private fun homePages(): List<HomePageRef> {
+private fun homePages(tv: Boolean = false): List<HomePageRef> {
     // Pure plugin-driven shell: only show tabs for installed plugins / CMS / user-imported content.
     val app = IdjApp.instance
     val adult = app.cms.adultUnlocked
@@ -167,8 +168,11 @@ private fun homePages(): List<HomePageRef> {
     return buildList {
         app.cms.visibleSites.filterNot { it.origin.equals("TVBox", ignoreCase = true) || it.origin.startsWith("TVBox") }.forEach { add(HomePageRef("cms:" + it.key, it.name, it)) }
         app.plugins.visible(adult).filter { it.type == "video" || it.type == "shortdrama" }.forEach { add(HomePageRef("plugin:" + it.id, it.name, it)) }
-        if (app.tg.visible(adult).isNotEmpty()) add(built(HomeSource.channels))
-        if (app.manga.providers.isNotEmpty()) add(built(HomeSource.manga))
+        // TV 不需要阅读与频道页签（硬规定：仅 TV 门控，手机/平板不变）。
+        if (!tv) {
+            if (app.tg.visible(adult).isNotEmpty()) add(built(HomeSource.channels))
+            if (app.manga.providers.isNotEmpty()) add(built(HomeSource.manga))
+        }
     }
 }
 
@@ -193,7 +197,8 @@ internal fun rootBottomInset(): Dp =
 @Composable
 fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay: (String) -> Unit = {}, onOpenManga: (String) -> Unit = {}) {
     val c = IdjThemeColors
-    val pages by remember { derivedStateOf { homePages() } }
+    val isTv = LocalTvMode.current
+    val pages by remember(isTv) { derivedStateOf { homePages(tv = isTv) } }
     if (pages.isEmpty()) {
         val go = app.iduanju.ui.LocalNavigate.current
         Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(bottom = rootBottomInset()), contentAlignment = Alignment.Center) {
@@ -211,7 +216,8 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                 GlassButton("导入插件 / 订阅", onClick = { go("plugins") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton("导入 TVBox", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("tvbox/config") })
-                    GlassButton("添加频道", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("channels") })
+                    // TV 不需要「添加频道」入口（硬规定：仅 TV 门控）。
+                    if (!isTv) GlassButton("添加频道", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("channels") })
                 }
             }
         }
@@ -243,48 +249,39 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
         }
     }
     val pinned by remember { derivedStateOf { scrolled[current.key] == true } }
-    // TV：进首页把初始焦点放到搜索胶囊上，用户一按方向键就能看到焦点环（10-foot UI 的基本可用性）。
-    val tvInitialFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val isTvMode = LocalTvMode.current
-    LaunchedEffect(pages.size, isTvMode) {
-        if (pages.isNotEmpty() && isTvMode) {
-            kotlinx.coroutines.delay(160)
-            runCatching { tvInitialFocus.requestFocus() }
-        }
-    }
 
     // Local backdrop of what sits behind the header: page colour + ambient glow. The header is a sibling drawn on top
     // of this layer, so its search capsule gets real drawBackdrop lens refraction (LIQUID) / blur (FROSTED). The
     // root backdrop can't be used here: this page lives inside it and would sample itself.
     val bgColor = c.bg
-    val homeBackdrop = rememberLayerBackdrop {
+    val homeBackdrop = if (isTvMode) null else rememberLayerBackdrop {
         drawRect(bgColor)
         drawContent()
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(homeBackdrop)) { AmbientGlow(visible = !pinned) }
+        Box(Modifier.fillMaxSize().then(if (isTvMode) Modifier else Modifier.layerBackdrop(homeBackdrop!!))) { AmbientGlow(visible = !pinned) }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // header: search + filter capsule
             Column(Modifier.dsPinned(pinned).padding(top = 6.dp)) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(IntrinsicSize.Min)
-                        // same glass material as the dock / detail chrome (follows 我的 → 玻璃质感)
-                        .glassSurface(RoundedCornerShape(50), backdrop = homeBackdrop, shadowRadius = 0.dp, fallbackAlpha = if (c.dark) 0.60f else 0.80f)
-                        .heightIn(min = 46.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.weight(1f).fillMaxHeight().testTag("home.search")
-                        .then(Modifier.focusRequester(tvInitialFocus))
-                        .pressClick(0.98f, label = "搜索", onClick = onSearch).padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("搜索你想看的作品", color = c.secondary, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(Modifier.fillMaxHeight().testTag("home.filter").pressClick(label = "筛选与全部频道") { HomeChannelSheetOpen.value = true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.FilterList, null, tint = c.text, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("筛选", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                if (!isTvMode) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(IntrinsicSize.Min)
+                            .glassSurface(RoundedCornerShape(50), backdrop = homeBackdrop, shadowRadius = 0.dp, fallbackAlpha = if (c.dark) 0.60f else 0.80f)
+                            .heightIn(min = 46.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1f).fillMaxHeight().testTag("home.search")
+                            .pressClick(0.98f, label = "搜索", onClick = onSearch).padding(start = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text("搜索你想看的作品", color = c.secondary, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Row(Modifier.fillMaxHeight().testTag("home.filter").pressClick(label = "筛选与全部频道") { HomeChannelSheetOpen.value = true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.FilterList, null, tint = c.text, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("筛选", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -295,7 +292,7 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                     scope.launch { pager.animateScrollToPage(page) }
                 }
             }
-            HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), beyondViewportPageCount = 0,
+            HorizontalPager(pager, Modifier.fillMaxSize().then(if (isTvMode) Modifier else Modifier.nestedScroll(feedScrollConnection)), beyondViewportPageCount = 0,
                 key = { pages.getOrNull(it)?.key ?: it }) { index ->
                 val page = pages.getOrElse(index) { pages.first() }
                 val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
@@ -419,7 +416,7 @@ private fun ChannelBar(items: List<HomePageRef>, selected: Int, onMore: () -> Un
 private fun ChannelTab(label: String, on: Boolean, onClick: () -> Unit) {
     val c = IdjThemeColors
     val bar = animateFloatAsState(if (on) 1f else 0f, DS.select(), label = "channelBar")
-    Box(Modifier.heightIn(min = 44.dp).tvFocusHighlight(radius = 10.dp).selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
+    Box(Modifier.heightIn(min = 44.dp).tvFocusHighlight(radius = 10.dp).tvRemoteClick(onClick = onClick)
         .semantics { contentDescription = "home.channel.$label" }, contentAlignment = Alignment.BottomStart) {
         Text(label, color = if (on) c.text else c.secondary,
             fontSize = if (on) 24.sp else 17.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Normal,
@@ -565,7 +562,7 @@ private fun PosterHero(board: String, picks: List<HGSeries>, onOpen: (String) ->
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(sideGap)) {
             Box(Modifier.width(heroWidth).height(m.cardHeight)
-                .shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f))
+                .then(if (!LocalTvMode.current) Modifier.shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f)) else Modifier)
                 .clip(HeroShape).background(Color(0xFF241A1A))) {
                 HeroBackdrop(picks, pager)
                 Box(Modifier.fillMaxSize().background(HeroScrim))
@@ -652,7 +649,7 @@ private fun HeroDots(i: Int, count: Int, pager: PagerState) {
 private fun HeroSideStack(board: String, picks: List<HGSeries>, pager: PagerState, modifier: Modifier, onOpen: (String) -> Unit, onFocus: (Int) -> Unit) {
     val others by remember(picks, pager) { derivedStateOf { picks.indices.filter { it != pager.currentPage }.take(3) } }
     Box(modifier
-        .shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f))
+        .then(if (!LocalTvMode.current) Modifier.shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f)) else Modifier)
         .clip(HeroShape).background(Color(0xFF1E1A22))) {
         Crossfade(picks.getOrNull(others.firstOrNull() ?: 0)?.cover, animationSpec = Motion.fade(Motion.LONG), label = "heroSideBg") { url ->
             BlurredCover(url, Modifier.fillMaxSize().scale(1.6f), 0.7f)
@@ -735,7 +732,7 @@ private fun homeShelfMeta(s: HGSeries): String {
 @Composable
 fun HomePosterCard(s: HGSeries, onOpen: (String) -> Unit) {
     val c = IdjThemeColors
-    Column(Modifier.pressClick(0.97f) {
+    Column(Modifier.pressClick(0.97f, label = s.title) {
         app.iduanju.data.Catalog.rememberPreview(s.seriesId, s.title, s.cover)
         onOpen(s.seriesId)
     }) {

@@ -156,13 +156,13 @@ fun CategoryScreen(onOpenDetail: (String) -> Unit, onSearch: (() -> Unit)? = nul
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     // Sampled by the sticky strip only, so the grid is recorded just while that strip can appear.
     val pageColor = c.bg
-    val gridBackdrop = rememberLayerBackdrop {
+    val gridBackdrop = if (LocalTvMode.current) null else rememberLayerBackdrop {
         drawRect(pageColor)
         drawContent()
     }
 
     DSPage(glow = !scrolled) {
-        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().statusBarsPadding().then(if (filterMode) Modifier.layerBackdrop(gridBackdrop) else Modifier), state = grid,
+        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().statusBarsPadding().then(if (filterMode && gridBackdrop != null) Modifier.layerBackdrop(gridBackdrop) else Modifier), state = grid,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = rootBottomInset() + 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             item("tabs", full, "tabs") {
@@ -271,7 +271,7 @@ private fun FilterPanel(p: HGPanel, selected: Map<String, String>, picks: List<P
 }
 
 @Composable
-private fun StickyStrip(names: List<String>, backdrop: Backdrop, onExpand: () -> Unit) {
+private fun StickyStrip(names: List<String>, backdrop: Backdrop?, onExpand: () -> Unit) {
     val c = IdjThemeColors
     Row(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(23.dp), backdrop = backdrop, shadowRadius = 15.dp).pointerInput(Unit) {}.heightIn(min = 46.dp).padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {

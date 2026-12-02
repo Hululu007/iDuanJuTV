@@ -4,9 +4,9 @@
 
 当前版本：**1.5.10-android (1510)**。
 
-下载 [1.5.10 小说统一主题版](https://github.com/my-name-is-alan/iDuanJu/releases/tag/v1.5.10-novel-android)：包含小说改动及上一版红果修复；与 1.5.8 分发签名相同，可覆盖安装。下载 APK，SHA-256 见 Release 附件。
+下载 [1.5.10 小说统一主题版](https://github.com/funwukong/iDuanJuTV/releases/tag/v1.5.10-novel-android)：包含小说改动及上一版红果修复；与 1.5.8 分发签名相同，可覆盖安装。下载 APK，SHA-256 见 Release 附件。
 
-[直接下载 Android APK](https://github.com/my-name-is-alan/iDuanJu/releases/download/v1.5.10-novel-android/iDuanJu-1.5.10-novel-android.apk)；iOS 用户请前往 [iOS 1.5 build 10 发布页](https://github.com/my-name-is-alan/iDuanJu/releases/tag/v1.5b10-novel)。旧版 Release 已清理，仅保留这两个新版。
+[直接下载 Android APK](https://github.com/funwukong/iDuanJuTV/releases/download/v1.5.10-novel-android/iDuanJu-1.5.10-novel-android.apk)；iOS 用户请前往 [iOS 1.5 build 10 发布页](https://github.com/funwukong/iDuanJuTV/releases/tag/v1.5b10-novel)。旧版 Release 已清理，仅保留这两个新版。
 
 本轮修复番茄脚本兼容及 Android ICU 正则、JSON 桥接差异；番茄、书旗的榜单、搜索、目录、前三章正文及离线缓存已在 Android 模拟器实网验证。榜单、搜索、书源配置、缓存下载统一使用应用主题，书源配置与下载改为完整页面。详见 [本轮验收记录](../docs/novel-followup-20261117.md)。
 
@@ -26,7 +26,7 @@ cd android
 APK：`app/build/outputs/apk/{debug,release}/`
 
 TVBox 的 Python 站点需要内嵌解释器（Chaquopy，构建时联网取 wheel，构建机要有 Python 3.11）：加 `-Pidj.python=true`，默认只打 ARM，
-模拟器用 `-Pidj.abis=arm64-v8a,armeabi-v7a,x86_64`。不加该参数时 Python 站点显示「此版本未包含 Python 运行时」，其余功能相同。
+模拟器用 `-Pidj.abis=arm64-v8a,armeabi-v7a,x86_64`。不加该参数时 Python 站点显示「此版本未包含 Python 运行时」。TVBox 完整脚本依赖构建命令：`./gradlew :app:assembleDebug -Pidj.python=true`。
 
 GitHub Actions 使用固定分发签名；本地默认仍用调试签名。分发构建需要设置 `ANDROID_KEYSTORE_PATH` 与 `ANDROID_KEYSTORE_PASSWORD`，别名为 `iduanju`。不要提交私钥。
 从旧调试签名包升级可能需要卸载重装，卸载会清除数据；先保存书源和插件配置。

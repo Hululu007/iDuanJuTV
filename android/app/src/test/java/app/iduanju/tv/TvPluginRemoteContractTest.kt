@@ -1,0 +1,168 @@
+package app.iduanju.tv
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 任务1 契约：TV 版插件页遥控可操作、设置子页有初始焦点。
+ * 所有 TV 行为必须以 LocalTvMode 门控（硬规定：手机/平板不改）。
+ */
+class TvPluginRemoteContractTest {
+    private val glassControls = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassControls.kt")
+    private val plugins = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/PluginsScreen.kt")
+    private val kit = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/SettingsKit.kt")
+    private val overlays = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassOverlays.kt")
+    private val design = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/DesignKit.kt")
+
+    /** 开关的 toggleable 分支必须有 tvFocusHighlight，且环在 toggleable 之前。 */
+    @Test
+    fun glassSwitch_toggleableBranchHasFocusRing() {
+        val body = TvRepo.methodBody(glassControls, "fun GlassSwitch(")
+        val ring = body.indexOf("tvFocusHighlight")
+        val tog = body.indexOf(".toggleable")
+        assertTrue("GlassSwitch 缺少 tvFocusHighlight", ring >= 0)
+        assertTrue("焦点环必须在 toggleable 之前", ring in 0 until tog)
+    }
+
+    @Test
+    fun glassCheckbox_toggleableBranchHasFocusRing() {
+        val body = TvRepo.methodBody(glassControls, "fun GlassCheckbox(")
+        val ring = body.indexOf("tvFocusHighlight")
+        val tog = body.indexOf(".toggleable")
+        assertTrue("GlassCheckbox 缺少 tvFocusHighlight", ring >= 0)
+        assertTrue("焦点环必须在 toggleable 之前", ring in 0 until tog)
+    }
+
+    /** SourceRow：TV 下整行 rowClick 开关 + 菜单键删除；开关 TV 只绘制（不抢占焦点）。 */
+    @Test
+    fun sourceRow_tvWholeRowIsFocusable() {
+        val body = TvRepo.methodBody(plugins, "private fun SourceRow")
+        assertTrue("SourceRow 缺少 TV 门控 rowClick", body.contains("if (isTv) Modifier.tvLongPressKey"))
+        assertTrue("SourceRow 缺少 rowClick", body.contains(".rowClick { onToggle(!on) }"))
+        assertTrue("TV 下开关应只绘制", body.contains("if (isTv) GlassSwitch(on, null"))
+        // 手机端保持原交互：onToggle 仍传给开关（else 分支）。
+        assertTrue("手机端开关仍需 onToggle", body.contains("else GlassSwitch(on, onToggle, label = title)"))
+    }
+
+    /** EntryRow：TV 下有动作的整行可点（安装/更新/进设置）。 */
+    @Test
+    fun entryRow_tvRowClickWhenActionExists() {
+        val body = TvRepo.methodBody(plugins, "private fun EntryRow")
+        assertTrue("EntryRow 缺少 TV 门控行点击", body.contains(".rowClick(onClick = onAction)"))
+    }
+
+    @Test
+    fun rowClick_tvAddsRealFocusableTarget() {
+        val row = TvRepo.methodBody(design, "fun Modifier.rowClick(")
+        assertTrue("TV 行使用自定义单一确认焦点节点", row.contains(".tvRemoteClick(enabled = enabled"))
+    }
+
+    @Test
+    fun tvRemoteActivationUsesTheFocusedTarget() {
+        val helper = TvRepo.methodBody(design, "fun Modifier.tvRemoteClick(")
+        assertTrue(helper.contains("focusable(enabled = enabled)"))
+        assertTrue(helper.contains("KEYCODE_DPAD_CENTER"))
+        assertTrue(helper.contains("KEYCODE_ENTER"))
+        assertTrue(helper.contains("onClick()"))
+        assertTrue(helper.contains("if (!tv) return@composed clickable"))
+    }
+
+    @Test
+    fun pluginPage_hasExplicitFiveItemFocusLoop() {
+        assertTrue(plugins.contains("tvBack = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("tvUrl = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("tvFile = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("tvRefresh = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("tvSubscription = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("focusDown = if (isTv) tvDown(tvUrl) else null"))
+        assertTrue(plugins.contains("focusDown = if (isTv) tvRefresh else null"))
+        assertTrue(plugins.contains("focusDown = if (isTv) tvDown(tvRefresh) else null"))
+        assertTrue(plugins.contains("focusDown = if (isTv) tvBack else null"))
+        assertTrue("订阅删除按钮必须加入焦点图", plugins.contains("val deleteFocus = subscriptionFocus[deleteKey]"))
+        assertTrue("订阅全部安装必须加入焦点图", plugins.contains("val allFocus = subscriptionFocus"))
+        assertTrue("每条订阅插件安装项必须有焦点请求器", plugins.contains("val focus = subscriptionFocus"))
+        assertTrue(plugins.contains("tvBottomInset = if (isTv) 54.dp else 0.dp"))
+    }
+
+    /** 设置子页：TV 下初始焦点落在返回键（FocusRequester + LocalTvMode 门控）。 */
+    @Test
+    fun subPage_tvInitialFocusOnBackButton() {
+        val body = TvRepo.methodBody(kit, "internal fun SubPage(")
+        assertTrue("SubPage 缺少 LocalTvMode", body.contains("LocalTvMode.current"))
+        assertTrue("SubPage 缺少 FocusRequester", body.contains("FocusRequester()"))
+        assertTrue("SubPage 缺少 LaunchedEffect 初始聚焦", body.contains("initialFocus.requestFocus()"))
+        // 请求必须被 isTv 门控（手机不抢焦点）。
+        assertTrue("初始焦点必须 TV 门控", body.contains("if (isTv) { delay(160)"))
+    }
+
+
+    @Test
+    fun urlDialog_tvAllControlsAreFocusableAndScannerPrefillsUrl() {
+        val input = TvRepo.methodBody(plugins, "private fun InputDialog(")
+        assertTrue("输入框 TV 焦点", input.contains("focusRequester(inputFocus)"))
+        assertTrue("扫码按钮 TV 焦点", input.contains("focusRequester(scanFocus)"))
+        assertTrue("取消动作 TV 焦点", input.contains("focusRequester = if (isTv) cancelFocus else null"))
+        assertTrue("添加动作 TV 焦点", input.contains("focusRequester = if (isTv) addFocus else null"))
+        assertTrue("回填后焦点直接进入添加确认", input.contains("if (initialText.isNotBlank()) addFocus else inputFocus"))
+        assertTrue("TV 扫码复用 TVBox 局域网推送服务器", plugins.contains("qrImport = QrImportServer()"))
+        assertTrue("扫码地址回填到原输入框", plugins.contains("scannedUrl = value"))
+        assertTrue("只有 TV 显示扫码", input.contains("if (isTv) PlainIconButton"))
+        assertTrue("TV 粘贴插件入口隐藏", plugins.contains("if (!isTv) {"))
+        assertTrue("CMS URL 也提供 TV 扫码", plugins.contains("scannedApi = value"))
+    }
+
+    @Test
+    fun subscriptionActions_areSeparateSingleClickTargets() {
+        val source = plugins
+        assertTrue("删除订阅按钮可聚焦", source.contains("Modifier.focusRequester(deleteFocus).focusProperties"))
+        assertTrue("全部安装动作可聚焦", source.contains("Modifier.focusRequester(allFocus).focusProperties"))
+        assertTrue("安装条目使用焦点请求器", source.contains("focusRequester = if (isTv && action != null) focus else null"))
+        val entry = TvRepo.methodBody(source, "private fun EntryRow(")
+        assertTrue("TV 行使用单一点击入口", entry.contains(".rowClick(onClick = onAction)"))
+        assertTrue("TV 避免重复的内层按钮", entry.contains("if (isTv) Text(action"))
+    }
+
+    @Test
+    fun sourcesPage_allInteractiveControlsUseFocusablePrimitives() {
+        val sources = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/SourcesScreen.kt")
+        assertTrue("TV 片源管理 slider 必须实际可聚焦", TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassControls.kt").contains("LocalTvMode.current && enabled) Modifier.tvFocusHighlight(radius = 14.dp).focusable()"))
+        assertTrue("TV slider 接收方向键调整", TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassControls.kt").contains("Key.DirectionLeft -> (value - step)"))
+        assertTrue("片源管理所有行均使用可聚焦 LinkRow/SwitchRow", sources.contains("LinkRow") && sources.contains("SwitchRow"))
+        assertTrue("片源管理通过 SettingsKit 统一门控 TV 焦点", sources.contains("LocalTvMode.current"))
+    }
+
+    @Test
+    fun sourcesPage_explicitTvFocusChainCoversSectionsAndSlider() {
+        val sources = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/SourcesScreen.kt")
+        assertTrue(sources.contains("tvBackDown = if (isTv) pluginFocus else null"))
+        assertTrue(sources.contains("focusDown = if (isTv) adultFocus else null"))
+        assertTrue(sources.contains("focusDown = if (isTv) adFocus else null"))
+        assertTrue(sources.contains("focusDown = if (isTv) prefetchFocus else null"))
+        assertTrue(sources.contains("focusDown = if (isTv) cacheFocus else null"))
+        assertTrue(sources.contains("down = backFocus"))
+        assertTrue(sources.contains("Modifier.focusRequester(cacheFocus).focusProperties"))
+        assertTrue(sources.contains("LocalTvMode.current"))
+    }
+
+    @Test
+    fun backButton_passesModifierForFocusRequester() {
+        assertTrue("BackButton 需要透传 modifier", design.contains("fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: () -> Unit)"))
+        assertTrue("BackButton 应把 modifier 交给 RoundIconButton", design.contains("RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, \"返回\", tone, modifier = modifier)"))
+        // modifier 必须在 pressClick 之前，focusRequester 才能挂到焦点目标。
+        val body = TvRepo.methodBody(design, "fun RoundIconButton(")
+        val m = body.indexOf("modifier.size(size)")
+        val pc = body.indexOf(".pressClick(")
+        assertTrue("RoundIconButton 缺少 modifier 参数使用", m >= 0)
+        assertTrue("modifier 必须在 pressClick 之前", m in 0 until pc)
+    }
+
+    /** 对话框：打开后初始焦点落在第一个动作按钮（否则遥控按方向键无处落点）。 */
+    @Test
+    fun dialogActions_tvInitialFocus() {
+        val body = TvRepo.methodBody(overlays, "private fun DialogActions")
+        assertTrue("DialogActions 缺少 LocalTvMode", body.contains("LocalTvMode.current"))
+        assertTrue("DialogActions 缺少 FocusRequester", body.contains("FocusRequester()"))
+        assertTrue("DialogActions 缺少初始聚焦", body.contains("(initialFocusRequester ?: actions.first().focusRequester ?: tvFocus).requestFocus()"))
+        assertTrue("按钮要挂 focusRequester", body.contains("modFor(a)"))
+    }
+}

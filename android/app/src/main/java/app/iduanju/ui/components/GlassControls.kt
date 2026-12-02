@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -45,6 +46,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +123,7 @@ fun GlassButton(
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .then(surface)
             .tvFocusHighlight(enabled = enabled, radius = 20.dp)
-            .clickable(src, null, enabled = live, role = Role.Button, onClick = onClick)
+            .tvRemoteClick(enabled = live, onClick = onClick)
             .heightIn(min = size.minHeight)
             .padding(horizontal = if (bare) size.hPad * 0.65f else size.hPad, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -138,7 +144,7 @@ fun GlassTextButton(
     val src = remember { MutableInteractionSource() }
     Row(
         modifier.pressScale(src).clip(RoundedCornerShape(12.dp)).tvFocusHighlight(enabled = enabled, radius = 12.dp)
-            .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .tvRemoteClick(enabled = enabled, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
@@ -157,7 +163,7 @@ fun PlainIconButton(
     val src = remember { MutableInteractionSource() }
     Box(
         modifier.size(44.dp).pressScale(src, 0.9f).clip(CircleShape).tvFocusHighlight(enabled = enabled, radius = 22.dp)
-            .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick),
+            .tvRemoteClick(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(iconSize), tint = if (enabled) tint else tint.copy(alpha = tint.alpha * 0.38f)) }
 }
@@ -184,7 +190,8 @@ fun GlassSwitch(
     Box(
         modifier
             .then(
-                if (onCheckedChange != null) Modifier.toggleable(checked, src, null, enabled, Role.Switch) { haptics.toggle(it); onCheckedChange(it) }
+                // TV：开关自身要看得见焦点环（tvFocusHighlight 内部按 LocalTvMode 门控，手机零成本）。
+                if (onCheckedChange != null) Modifier.tvFocusHighlight(enabled = enabled).toggleable(checked, src, null, enabled, Role.Switch) { haptics.toggle(it); onCheckedChange(it) }
                     .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
                 else Modifier,
             )
@@ -218,7 +225,7 @@ fun GlassCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modif
     val shape = RoundedCornerShape(7.dp)
     Box(
         modifier.then(
-            if (onCheckedChange != null) Modifier.toggleable(checked, src, null, enabled, Role.Checkbox) { haptics.toggle(it); onCheckedChange(it) }
+            if (onCheckedChange != null) Modifier.tvFocusHighlight(enabled = enabled).toggleable(checked, src, null, enabled, Role.Checkbox) { haptics.toggle(it); onCheckedChange(it) }
                 .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier).size(44.dp)
             else Modifier,
         ).graphicsLayer { alpha = if (enabled) 1f else 0.4f },
@@ -334,6 +341,20 @@ fun GlassSlider(
     val tickInk = if (colors.dark) Color.White.copy(0.35f) else Color.Black.copy(0.22f)
     Canvas(
         modifier
+            .then(if (LocalTvMode.current && enabled) Modifier.tvFocusHighlight(radius = 14.dp).focusable().onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false else {
+                    val step = if (steps > 0) span / (steps + 1) else span / 100f
+                    val next = when (event.key) {
+                        Key.DirectionLeft -> (value - step).coerceAtLeast(valueRange.start)
+                        Key.DirectionRight -> (value + step).coerceAtMost(valueRange.endInclusive)
+                        Key.DirectionUp -> valueRange.endInclusive
+                        Key.DirectionDown -> valueRange.start
+                        else -> return@onKeyEvent false
+                    }
+                    if (next != value) { onValueChange(next); onValueChangeFinished?.invoke() }
+                    true
+                }
+            } else Modifier)
             .fillMaxWidth()
             .height(40.dp)
             .semantics {

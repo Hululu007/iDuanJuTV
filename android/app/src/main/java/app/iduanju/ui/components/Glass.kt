@@ -172,9 +172,14 @@ fun Modifier.glassSurface(
     highlightAlpha: Float = 0.50f,
     veil: Float = 0f,
 ): Modifier {
+    val p = remember(dark) { GlassPalette(dark) }
+    if (LocalTvMode.current) {
+        val fill = if (dark) Color(0xFF202329) else Color(0xFFF4F5F7)
+        val line = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
+        return this.clip(shape).background(fill).border(1.dp, line, shape)
+    }
     val frosted = GlassStylePref.style == GlassStyle.FROSTED
     val s = GlassStylePref.strength
-    val p = remember(dark) { GlassPalette(dark) }
     val canBlur = backdrop != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val hasLens = canBlur && !frosted && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
     val shadowColor = p.shadow
@@ -302,7 +307,17 @@ fun Modifier.glassPill(
     accent: Color = IdjThemeColors.accent,
     neutralSelected: Boolean = false,
 ): Modifier {
-    val liquid = GlassStylePref.style == GlassStyle.LIQUID
+    val isTv = LocalTvMode.current
+    val liquid = !isTv && GlassStylePref.style == GlassStyle.LIQUID
+    if (isTv) {
+        val fill = when {
+            selected && neutralSelected -> if (dark) Color(0xFF343A45) else Color(0xFFE6ECF5)
+            selected -> if (dark) Color(0xFF58405F) else Color(0xFFE7D7EF)
+            else -> if (dark) Color(0xFF34373F) else Color(0xFFE7E9ED)
+        }
+        val line = if (selected) accent else if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
+        return this.clip(shape).background(fill).border(0.8.dp, line, shape)
+    }
     return if (liquid) {
         val k = liquidFillScale(GlassStylePref.strength)
         val fill = when {

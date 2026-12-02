@@ -49,8 +49,9 @@ class TvFocusContractTest {
     fun pressClick_appliesRingBeforeClickable() {
         val body = TvRepo.methodBody(designKit, "fun Modifier.pressClick")
         val ring = body.indexOf("tvFocusHighlight")
-        val click = body.indexOf(".clickable")
-        assertTrue("tvFocusHighlight 必须在 clickable 之前（链序契约）", ring in 0 until click)
+        val click = body.indexOf(".tvRemoteClick")
+        assertTrue("tvFocusHighlight 必须观察 clickable 焦点目标", ring in 0 until click)
+        assertTrue("clickable 前不得插入第二个 focusable", !body.substring(0, click).contains("Modifier.focusable()"))
     }
 
     @Test

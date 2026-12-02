@@ -171,12 +171,12 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     // Local backdrop of the page content: the floating back button and play bar are siblings drawn on top of it,
     // so they can sample real content (the root backdrop can't be used here: this page lives inside it).
     val bgColor = c.bg
-    val pageBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop {
+    val pageBackdrop = if (LocalTvMode.current) null else com.kyant.backdrop.backdrops.rememberLayerBackdrop {
         drawRect(bgColor)
         drawContent()
     }
     Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.TopCenter) {
-      Box(Modifier.fillMaxSize().then(Modifier.layerBackdrop(pageBackdrop)), contentAlignment = Alignment.TopCenter) {
+      Box(Modifier.fillMaxSize().then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier), contentAlignment = Alignment.TopCenter) {
         when {
             useTwoPane -> {
                 val dd = d!!
@@ -191,30 +191,29 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                 ) {
                     Column(
                         Modifier
-                            .width(340.dp)
+                            .width(300.dp)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         val total = episodeCountText(dd)
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(3f / 4f)
-                                .heightIn(max = 420.dp)
-                                .shadow(18.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(0.45f), spotColor = Color.Black.copy(0.45f)),
-                        ) {
-                            PosterArt(dd.cover, Modifier.fillMaxSize(), corner = 20.dp)
-                        }
-                        DSStatus(dd.source.ifEmpty { "红果短剧" }, StatusTone.Accent)
-                        Text(dd.title, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 30.sp)
-                        val meta = listOfNotNull(if (dd.episodeLabel.isEmpty()) total else DS.spaced(dd.episodeLabel), dd.author.ifEmpty { null }).joinToString(" · ")
-                        if (meta.isNotEmpty()) Text(meta, color = c.secondary, fontSize = 13.sp)
-                        // Single primary Play + Favorite CTA for tablet landscape (not duplicated in right column).
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton(playTitle, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = eps.isNotEmpty()) { play(seriesId, startEp) }
                             Heart(seriesId, dd, 48.dp)
                         }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .aspectRatio(0.78f)
+                                .then(if (!LocalTvMode.current) Modifier.shadow(18.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(0.45f), spotColor = Color.Black.copy(0.45f)) else Modifier),
+                        ) {
+                            PosterArt(dd.cover, Modifier.fillMaxSize(), corner = 20.dp)
+                        }
+                        DSStatus(dd.source.ifEmpty { "红果短剧" }, StatusTone.Accent)
+                        Text(dd.title, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 27.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val meta = listOfNotNull(if (dd.episodeLabel.isEmpty()) total else DS.spaced(dd.episodeLabel), dd.author.ifEmpty { null }).joinToString(" · ")
+                        if (meta.isNotEmpty()) Text(meta, color = c.secondary, fontSize = 13.sp)
                     }
                     Column(
                         Modifier
@@ -291,13 +290,15 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                         .navigationBarsPadding()
                         .padding(bottom = 110.dp),
                 ) {
-                    DetailHero(
+                    val dd = d
+                    if (LocalTvMode.current && dd != null) {
+                        TvDetailHero(dd, playTitle, eps.isNotEmpty()) { play(seriesId, startEp) }
+                    } else DetailHero(
                         d = d,
                         sid = seriesId,
                         coverHint = remember(seriesId) { app.iduanju.data.Catalog.peekCover(seriesId) },
                         titleHint = remember(seriesId) { app.iduanju.data.Catalog.peekTitle(seriesId) },
                     )
-                    val dd = d
                     when {
                         dd != null -> DetailBody(dd, seriesId, resume, eps, lineIndex, selectLine, picker, play, onOpenSeries, playTitle, startEp) { actionsBottom = it }
                         err != null -> ErrorState(err!!, Modifier.padding(top = 12.dp)) { reload++ }
@@ -325,12 +326,33 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                 })
         }
         // floating play bar (`.playbar`) — phone layout only; tablets keep a single primary Play + Favorite CTA
-        AnimatedVisibility(!isTabletLayout && eps.isNotEmpty() && actionsOut, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 4.dp),
+        AnimatedVisibility(!LocalTvMode.current && !isTabletLayout && eps.isNotEmpty() && actionsOut, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 4.dp),
             enter = slideInVertically(DS.panel()) { it } + fadeIn(), exit = slideOutVertically(DS.panel()) { it } + fadeOut()) {
             Row(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(32.dp), backdrop = pageBackdrop, shadowRadius = 20.dp).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton(playTitle, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, tone = PillTone.Play) { play(seriesId, startEp) }
                 d?.let { Heart(seriesId, it, 48.dp) }
             }
+        }
+    }
+}
+
+@Composable
+private fun TvDetailHero(d: HGSeriesDetail, playTitle: String, playable: Boolean, onPlay: () -> Unit) {
+    val c = IdjThemeColors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 300.dp).padding(horizontal = 28.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(210.dp).heightIn(max = 300.dp).aspectRatio(0.72f)) {
+            PosterArt(d.cover, Modifier.fillMaxSize(), corner = 16.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DSStatus(d.source.ifEmpty { "红果短剧" }, StatusTone.Accent)
+            Text(d.title, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOfNotNull(episodeCountText(d).takeIf { it.isNotEmpty() }, d.author.ifEmpty { null }).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, color = c.secondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PillButton(playTitle, Modifier.widthIn(min = 220.dp).heightIn(min = 56.dp), icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = playable, height = 56.dp, onClick = onPlay)
         }
     }
 }
@@ -348,7 +370,7 @@ private fun DetailHero(d: HGSeriesDetail?, sid: String, coverHint: String = "", 
         }
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).padding(bottom = 2.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val eps = d?.let(::episodeCountText)
-            Box(Modifier.size(116.dp, 155.dp).shadow(15.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(0.4f), spotColor = Color.Black.copy(0.4f))) {
+            Box(Modifier.size(116.dp, 155.dp).then(if (!LocalTvMode.current) Modifier.shadow(15.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(0.4f), spotColor = Color.Black.copy(0.4f)) else Modifier)) {
                 PosterArt(coverUrl, Modifier.fillMaxSize(), corner = 12.dp)
                 if (eps != null) Text(eps, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), color = Color.White.copy(0.8f), fontSize = 10.sp)
             }
@@ -424,7 +446,7 @@ private fun TabletPortraitHero(
                 Modifier
                     .width(176.dp)
                     .aspectRatio(3f / 4f)
-                    .shadow(16.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(0.42f), spotColor = Color.Black.copy(0.42f)),
+                    .then(if (!LocalTvMode.current) Modifier.shadow(16.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(0.42f), spotColor = Color.Black.copy(0.42f)) else Modifier),
             ) {
                 PosterArt(d.cover, Modifier.fillMaxSize(), corner = 16.dp)
             }

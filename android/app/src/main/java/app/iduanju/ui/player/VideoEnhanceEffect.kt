@@ -265,8 +265,15 @@ object PlayerPrefs {
     fun setEnhanceLevel(ctx: Context, level: Int) = prefs(ctx).edit().putInt("enhance_level", level.coerceIn(0, 2)).apply()
     fun getSdrToHdr(ctx: Context): Boolean = prefs(ctx).getBoolean("sdr_to_hdr", false)
     fun setSdrToHdr(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("sdr_to_hdr", on).apply()
-    fun getFillMode(ctx: Context): Boolean = prefs(ctx).getBoolean("fill_mode", false)
-    fun setFillMode(ctx: Context, fill: Boolean) = prefs(ctx).edit().putBoolean("fill_mode", fill).apply()
+    fun getFillMode(ctx: Context, tv: Boolean = false): Boolean {
+        val p = prefs(ctx)
+        val key = if (tv) "fill_mode_tv" else "fill_mode"
+        return p.getBoolean(key, tv)
+    }
+    fun setFillMode(ctx: Context, fill: Boolean, tv: Boolean = false) {
+        val key = if (tv) "fill_mode_tv" else "fill_mode"
+        prefs(ctx).edit().putBoolean(key, fill).apply()
+    }
     fun getAmbientLevel(ctx: Context): Int {
         val p = prefs(ctx)
         if (p.contains("ambient_level")) return p.getInt("ambient_level", 2).coerceIn(0, 4)

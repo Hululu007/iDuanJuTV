@@ -86,7 +86,9 @@ fun GlassTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = fieldModifier.fillMaxWidth()
+            modifier = fieldModifier
+                .then(if (LocalTvMode.current) Modifier.tvFocusHighlight(radius = 14.dp) else Modifier)
+                .fillMaxWidth()
                 .semantics {
                     if (label != null) contentDescription = label
                     if (error != null) error(error)

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -152,7 +153,7 @@ internal fun LiveProgramLine(session: PlayerSession, modifier: Modifier = Modifi
 
 /** Live console: 频道 · 线路 · 画面 · 音轨字幕 (no time line, speed or auto-next). */
 @Composable
-internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, canToggleOrientation: Boolean, onOrientation: () -> Unit) {
+internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, canToggleOrientation: Boolean, onOrientation: () -> Unit, tvMenuFocus: FocusRequester? = null) {
     val n = session.streams.size
     val i = session.streams.indexOfFirst { it.streamId == session.stream?.streamId }
     val lineValue = if (n > 1 && i >= 0) "${i + 1}/$n" else null
@@ -161,7 +162,7 @@ internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDime
     val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
     if (dims.landscape) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f).padding(end = 8.dp)) { LiveProgramLine(session) }
-        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.channelDrawer, enabled) { openChannels() }
+        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.channelDrawer, enabled, tvMenuFocus = tvMenuFocus) { openChannels() }
         if (guide) LandChip(Icons.Filled.EventNote, "节目单", null, ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
         LandChip(Icons.Filled.SwapHoriz, "线路", lineValue, ui.panel == PlayerPanel.Quality, enabled && n > 0) { if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry() }
         LandChip(Icons.Filled.AspectRatio, "画面", if (ui.fill) "铺满" else "适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
@@ -173,23 +174,23 @@ internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDime
         ActionBtn(Icons.Filled.SwapHoriz, "线路", lineValue, ui.panel == PlayerPanel.Quality, false, enabled && n > 0) { if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry() }
         ActionBtn(Icons.Filled.AspectRatio, "画面", if (ui.fill) "铺满" else "适应", false, ui.fill, enabled) { ui.applyFill(!ui.fill) }
         ActionBtn(Icons.Filled.ClosedCaption, "音轨字幕", null, ui.panel == PlayerPanel.Tracks, false, enabled) { ui.toggle(PlayerPanel.Tracks) }
-        if (canToggleOrientation) ActionBtn(Icons.Filled.Fullscreen, "全屏", null, false, false, enabled, onOrientation)
+        if (canToggleOrientation) ActionBtn(Icons.Filled.Fullscreen, "全屏", null, false, false, enabled, onClick = onOrientation)
     }
 }
 
 /** 回看 console under the time line: back to live · 节目单 · 频道 · 倍速 · 线路. */
 @Composable
-internal fun ReplayControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean) {
+internal fun ReplayControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, tvMenuFocus: FocusRequester? = null) {
     val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
     if (dims.landscape) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LandChip(Icons.Filled.LiveTv, "返回直播", null, true, enabled) { session.backToLive() }
+        LandChip(Icons.Filled.LiveTv, "返回直播", null, true, enabled, tvMenuFocus = tvMenuFocus) { session.backToLive() }
         Spacer(Modifier.weight(1f))
         LandChip(Icons.Filled.EventNote, "节目单", null, ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
         LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.channelDrawer, enabled) { openChannels() }
         LandChip(Icons.Filled.Speed, "倍速", speedText(session.speed), session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
         LandChip(Icons.Filled.SwapHoriz, "线路", null, ui.panel == PlayerPanel.Quality, enabled && session.streams.size > 1) { ui.toggle(PlayerPanel.Quality) }
     } else Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        ActionBtn(Icons.Filled.LiveTv, "返回直播", null, false, true, enabled) { session.backToLive() }
+        ActionBtn(Icons.Filled.LiveTv, "返回直播", null, false, true, enabled, tvMenuFocus = tvMenuFocus) { session.backToLive() }
         ActionBtn(Icons.Filled.EventNote, "节目单", null, ui.panel == PlayerPanel.Guide, false, enabled) { ui.toggle(PlayerPanel.Guide) }
         ActionBtn(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.panel == PlayerPanel.Channels, false, enabled) { openChannels() }
         ActionBtn(Icons.Filled.Speed, "倍速", speedText(session.speed), ui.panel == PlayerPanel.Speed, session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }

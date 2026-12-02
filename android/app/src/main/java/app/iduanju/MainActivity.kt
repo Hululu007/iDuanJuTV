@@ -3,15 +3,29 @@ package app.iduanju
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import app.iduanju.ui.RootScreen
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.TV_FONT_SCALE
@@ -39,6 +53,8 @@ class MainActivity : ComponentActivity() {
         // 同一个 APK 兼容手机 + TV：电视上把 uiMode/LEANBACK 判定结果放进 LocalTvMode，
         // 并整体放大一点字号（10-foot UI，sp 放大、dp 间距不变）。
         val tv = isTelevision(this)
+        // TV 硬规定：启动窗口立刻显示品牌底图，进程/首帧就绪前不再是一块纯黑（手机/平板不改）。
+        if (tv) window.setBackgroundDrawableResource(R.drawable.tv_start)
         setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -47,7 +63,14 @@ class MainActivity : ComponentActivity() {
             ) {
                 IdjTheme {
                     Surface(Modifier.fillMaxSize(), color = IdjThemeColors.bg) {
-                        RootScreen(initialRoute = intent?.getStringExtra("route"))
+                        val app = application as IdjApp
+                        Crossfade(app.tvStartupState, label = "tvStartup") { state ->
+                            if (!tv || state == IdjApp.TvStartupState.Ready) {
+                                RootScreen(initialRoute = intent?.getStringExtra("route"))
+                            } else {
+                                TvStartupScreen(state, app.tvStartupMessage) { app.retryTvInitialization() }
+                            }
+                        }
                     }
                 }
             }
@@ -62,5 +85,27 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PipHost.isInPip.value = isInPictureInPictureMode
+    }
+}
+
+
+@Composable
+private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRetry: () -> Unit) {
+    val canRetry = state == IdjApp.TvStartupState.Timeout || state == IdjApp.TvStartupState.Failed
+    BackHandler(enabled = canRetry, onBack = onRetry)
+    Box(Modifier.fillMaxSize().background(Color(0xFF111317)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Text("i短剧", color = Color.White, fontSize = 28.sp)
+            Text(
+                when (state) {
+                    IdjApp.TvStartupState.Loading -> "正在载入..."
+                    IdjApp.TvStartupState.Timeout -> "加载超时，可按返回重试"
+                    IdjApp.TvStartupState.Failed -> message ?: "加载失败，可按返回重试"
+                    IdjApp.TvStartupState.Ready -> ""
+                },
+                color = Color.White.copy(alpha = 0.78f), fontSize = 18.sp,
+            )
+            if (canRetry) Button(onClick = onRetry) { Text("重新加载") }
+        }
     }
 }

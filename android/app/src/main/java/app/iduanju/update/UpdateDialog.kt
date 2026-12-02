@@ -47,7 +47,7 @@ fun UpdateDialog(u: AppUpdater) {
                 add(DialogAction("忽略此版本", ButtonTone.Plain) { u.ignore(r) })
             }
         },
-    ) {
+        content = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (phase) {
                 is AppUpdater.Phase.Downloading -> {
@@ -61,5 +61,5 @@ fun UpdateDialog(u: AppUpdater) {
             hint?.let { Text(it, color = c.accent, fontSize = 13.sp, lineHeight = 18.sp) }
             Text(notes, color = c.text, fontSize = 14.sp, lineHeight = 20.sp)
         }
-    }
+    })
 }

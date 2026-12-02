@@ -53,6 +53,10 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     val go = LocalNavigate.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    // TV 硬规定：仅以 LocalTvMode 门控；手机/平板行为不变。
+    val isTv = LocalTvMode.current
+    // TV：页面左右 gutter 24dp（10-foot）；手机保持 16dp。
+    val padH = if (isTv) 24.dp else 16.dp
     var message by remember { mutableStateOf<String?>(null) }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it) }
@@ -70,17 +74,17 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item("title", "title") {
-            Text("我的", color = c.text, fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() })
+            Text("我的", color = c.text, fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(horizontal = padH).semantics { heading() })
         }
         if (watching.isNotEmpty()) item("watching", "shelf") { ContinueShelf(watching, onOpenDetail, { go("library/history") }) { lib.removeProgress(it) } }
         item("favorites", "header") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = padH), verticalAlignment = Alignment.CenterVertically) {
                     Text("我的收藏", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
                     Text("全部 ${lib.favorites.size}", color = c.secondary, fontSize = 15.sp, modifier = Modifier.pressClick { go("library/favorites") })
                 }
-                if (favorites.isEmpty()) Text("在播放页右侧点 ♥ 收藏", color = c.secondary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp))
-                else Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (favorites.isEmpty()) Text("在播放页右侧点 ♥ 收藏", color = c.secondary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = padH))
+                else Column(Modifier.padding(horizontal = padH), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     favorites.chunked(cols).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { f -> CoverCell(f.title, f.cover, Modifier.weight(1f)) { onOpenDetail(f.sid) } }
@@ -108,7 +112,8 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 LinkRow("片源管理", ProfileIcons.sources) { go("sources") }
             }
         }
-        item("content", "group") {
+        // TV 不需要「阅读与频道」块（硬规定：仅 LocalTvMode 门控，手机/平板不变）。
+        if (!isTv) item("content", "group") {
             GroupItem("阅读与频道") {
                 val tgCount = ia.tg.visible(ia.cms.adultUnlocked).size
                 LinkRow("Telegram 频道", ProfileIcons.telegram, trailing = tgCount.takeIf { it > 0 }?.let { "$it 个" }) {
@@ -122,7 +127,7 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 LinkRow("下载管理", ProfileIcons.download, trailing = "暂未支持") { notify("Android 版暂不支持离线下载") }
             }
         }
-        item("look", "group") { GroupItem("外观") { AppearanceRows() } }
+        if (!isTv) item("look", "group") { GroupItem("外观") { AppearanceRows() } }
         item("about", "group") {
             GroupItem {
                 LinkRow("开源许可", ProfileIcons.license) { go("licenses") }
@@ -144,22 +149,26 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         }
         item("footer", "footer") {
             Text(message ?: "本应用仅提供播放与阅读框架，不含任何内置片源；观看记录和收藏只保存在本机。\ni短剧 $ver",
-                color = if (message != null) c.accent else c.secondary, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                color = if (message != null) c.accent else c.secondary, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = padH))
         }
     }
 }
 
 /** [Group] with the page gutter. */
 @Composable
-private fun GroupItem(title: String? = null, rows: @Composable ColumnScope.() -> Unit) =
-    Box(Modifier.padding(horizontal = 16.dp)) { Group(title, rows = rows) }
+private fun GroupItem(title: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+    // TV：与 SettingsKit 页边距一致（24dp）；手机保持 16dp。
+    val isTv = LocalTvMode.current
+    Box(Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp)) { Group(title, rows = rows) }
+}
 
 /** iOS `hongguoAccountCard`: scan-to-login, or the signed-in account with 退出. */
 @Composable
 private fun AccountCard(profile: HongguoWebAccount.Profile?, syncNote: String?, onLogin: () -> Unit, onLogout: () -> Unit) {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     Row(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().dsCard(18.dp)
+        Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp).fillMaxWidth().dsCard(18.dp)
             .then(if (profile == null) Modifier.rowClick(onClick = onLogin) else Modifier).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -182,12 +191,15 @@ private fun AccountCard(profile: HongguoWebAccount.Profile?, syncNote: String?, 
 @Composable
 private fun ContinueShelf(list: List<WatchProgress>, onOpen: (String) -> Unit, onAll: () -> Unit, onRemove: (String) -> Unit) {
     val c = IdjThemeColors
+    // TV：10-foot gutter 24dp；手机保持 16dp。
+    val isTv = LocalTvMode.current
+    val padH = if (isTv) 24.dp else 16.dp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = padH), verticalAlignment = Alignment.CenterVertically) {
             Text("继续观看", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
             Text("全部", color = c.secondary, fontSize = 15.sp, modifier = Modifier.pressClick(onClick = onAll))
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = padH), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.seriesId }, contentType = { "watching" }) { p -> ContinueCover(p, onOpen, onRemove, Modifier.animateItem()) }
         }
     }

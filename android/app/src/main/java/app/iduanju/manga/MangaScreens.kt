@@ -223,14 +223,15 @@ fun MangaDetailScreen(id: String, onBack: () -> Unit, onRead: (String, Int, Int)
     val pinAt = with(LocalDensity.current) { 60.dp.toPx() }
     val pinned by remember(pinAt) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > pinAt } }
     val chapters = remember(detail, asc) { detail?.chapters.orEmpty().let { if (asc) it else it.reversed() } }
+    val isTv = LocalTvMode.current
     val ground = c.bg
-    val backdrop = rememberLayerBackdrop {
+    val backdrop = if (isTv) null else rememberLayerBackdrop {
         drawRect(ground)
         drawContent()
     }
     val maxWidth = LocalLayoutMetrics.current.detailMaxWidth
     Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier), contentAlignment = Alignment.TopCenter) {
             CoverGlow(shown.cover, p.imageHeaders)
             LazyColumn(
                 Modifier.then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier).fillMaxSize(),
@@ -295,7 +296,7 @@ private val DetailSize = DpSize(110.dp, 147.dp)
 
 /** Own scope, so the title fade recomposes the bar only. */
 @Composable
-private fun MangaNav(title: String, pinned: Boolean, backdrop: Backdrop, onBack: () -> Unit) {
+private fun MangaNav(title: String, pinned: Boolean, backdrop: Backdrop?, onBack: () -> Unit) {
     val alpha by animateFloatAsState(if (pinned) 1f else 0f, Motion.fade(), label = "mangaNav")
     Box(Modifier.fillMaxWidth().dsPinned(pinned)) {
         DSNavBar(title, Modifier.statusBarsPadding().padding(bottom = 6.dp), titleAlpha = alpha, leading = {
@@ -307,11 +308,13 @@ private fun MangaNav(title: String, pinned: Boolean, backdrop: Backdrop, onBack:
 /** One blurred, downsampled cover behind the detail header. */
 @Composable
 private fun CoverGlow(url: String, headers: Map<String, String>) {
+    val isTv = LocalTvMode.current
+    if (isTv) return
     val c = IdjThemeColors
     if (url.isBlank()) { AmbientGlow(cool = true); return }
     val ctx = LocalContext.current
-    val blur = android.os.Build.VERSION.SDK_INT >= 31
-    val req = remember(url) {
+    val blur = !isTv && android.os.Build.VERSION.SDK_INT >= 31
+    val req = remember(url, isTv) {
         ImageRequest.Builder(ctx).data(url).apply { headers.forEach { (k, v) -> addHeader(k, v) } }
             .size(if (blur) 48 else 16, if (blur) 64 else 22).memoryCacheKey("manga-blur:$blur:$url").build()
     }
@@ -343,16 +346,17 @@ fun MangaReaderScreen(id: String, startIndex: Int, startPage: Int, onBack: () ->
     val chapter = d.chapters[index]
     LaunchedEffect(index, attempt) { runCatching { withContext(Dispatchers.IO) { p.pages(d.item, chapter) } }.onSuccess { pages = it }.onFailure { error = it.message } }
     LaunchedEffect(current, pages.size) { if (pages.isNotEmpty()) store.record(d.item, chapter, current, pages.size) }
-    val backdrop = rememberLayerBackdrop {
+    val isTv = LocalTvMode.current
+    val backdrop = if (isTv) null else rememberLayerBackdrop {
         drawRect(Color.Black)
         drawContent()
     }
-    val canGlass = android.os.Build.VERSION.SDK_INT >= 31
+    val canGlass = !isTv && android.os.Build.VERSION.SDK_INT >= 31
     val chromeState = remember { MutableTransitionState(true) }
     chromeState.targetState = chrome
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // Recorded for the glass bars only while they are on screen, so plain reading never pays for it.
-        Box(Modifier.fillMaxSize().then(if (canGlass && (chrome || chromeState.currentState)) Modifier.layerBackdrop(backdrop) else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (canGlass && backdrop != null && (chrome || chromeState.currentState)) Modifier.layerBackdrop(backdrop) else Modifier)) {
             if (pages.isEmpty()) {
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val failure = error

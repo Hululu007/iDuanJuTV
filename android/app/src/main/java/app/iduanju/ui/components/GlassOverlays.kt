@@ -27,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -78,14 +81,18 @@ private fun Window.glassBehind(radiusPx: Int, dim: Float?) {
 private fun WindowGlass(radius: Dp, dim: Float? = null) {
     val view = LocalView.current
     val px = with(LocalDensity.current) { radius.roundToPx() }
-    LaunchedEffect(view, px, dim) { (view.parent as? DialogWindowProvider)?.window?.glassBehind(px, dim) }
+    val isTv = LocalTvMode.current
+    LaunchedEffect(view, px, dim, isTv) {
+        if (!isTv) (view.parent as? DialogWindowProvider)?.window?.glassBehind(px, dim)
+    }
 }
 
 @Composable
 private fun rememberWindowBlur(): Boolean {
     val ctx = LocalContext.current
-    return remember(ctx) {
-        runCatching { windowBlurSupported(ctx.getSystemService(WindowManager::class.java)) }.getOrDefault(false)
+    val isTv = LocalTvMode.current
+    return remember(ctx, isTv) {
+        !isTv && runCatching { windowBlurSupported(ctx.getSystemService(WindowManager::class.java)) }.getOrDefault(false)
     }
 }
 
@@ -93,6 +100,12 @@ private fun rememberWindowBlur(): Boolean {
 @Composable
 fun Modifier.overlaySurface(shape: Shape): Modifier {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
+    if (isTv) {
+        val fill = if (c.dark) Color(0xFF202329) else Color(0xFFF4F5F7)
+        val line = if (c.dark) Color.White.copy(0.10f) else Color.Black.copy(0.10f)
+        return this.clip(shape).background(fill).border(1.dp, line, shape)
+    }
     val blur = rememberWindowBlur()
     val liquid = GlassStylePref.style == GlassStyle.LIQUID
     val fill = c.sheet.copy(alpha = when {
@@ -136,7 +149,11 @@ fun GlassDialog(
 
 /** One dialog action. */
 @Immutable
-class DialogAction(val text: String, val tone: ButtonTone = ButtonTone.Glass, val enabled: Boolean = true, val loading: Boolean = false, val onClick: () -> Unit)
+class DialogAction(
+    val text: String, val tone: ButtonTone = ButtonTone.Glass, val enabled: Boolean = true, val loading: Boolean = false,
+    val focusRequester: FocusRequester? = null, val focusUp: FocusRequester? = null, val focusDown: FocusRequester? = null,
+    val onClick: () -> Unit,
+)
 
 /**
  * Title · message · body · actions. Two actions sit side by side and stack when the font is large or a label is long;
@@ -153,6 +170,7 @@ fun GlassAlert(
     dismissible: Boolean = true,
     maxWidth: Dp = 400.dp,
     content: (@Composable ColumnScope.() -> Unit)? = null,
+    initialFocusRequester: FocusRequester? = null,
 ) {
     val c = IdjThemeColors
     GlassDialog(onDismissRequest, modifier, dismissible, maxWidth, title) {
@@ -170,21 +188,36 @@ fun GlassAlert(
         }
         if (actions.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            DialogActions(actions)
+            DialogActions(actions, initialFocusRequester)
         }
     }
 }
 
 @Composable
-private fun DialogActions(actions: List<DialogAction>) {
+private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: FocusRequester? = null) {
     val large = LocalDensity.current.fontScale > 1.25f
     val sideBySide = actions.size == 2 && !large && actions.all { it.text.length <= 8 }
+    // TV 硬规定：弹窗打开后把初始焦点放到第一个动作按钮（通常是取消），否则遥控方向键无处落点。
+    val isTv = LocalTvMode.current
+    val tvFocus = remember { FocusRequester() }
+    LaunchedEffect(isTv, actions.size, initialFocusRequester) {
+        if (isTv && actions.isNotEmpty()) { delay(120); runCatching { (initialFocusRequester ?: actions.first().focusRequester ?: tvFocus).requestFocus() } }
+    }
+    fun modFor(a: DialogAction): Modifier {
+        val requester = a.focusRequester ?: if (a === actions.firstOrNull()) tvFocus else null
+        return (if (requester != null) Modifier.focusRequester(requester) else Modifier).then(
+            if (a.focusUp != null || a.focusDown != null) Modifier.focusProperties {
+                if (a.focusUp != null) up = a.focusUp
+                if (a.focusDown != null) down = a.focusDown
+            } else Modifier,
+        )
+    }
     if (sideBySide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        actions.forEach { a -> GlassButton(a.text, Modifier.weight(1f), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick) }
+        actions.forEach { a -> GlassButton(a.text, modFor(a).weight(1f), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick) }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // The confirming action is listed last, so it comes first when stacked.
         (if (actions.size == 2) actions.reversed() else actions).forEach { a ->
-            GlassButton(a.text, Modifier.fillMaxWidth(), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick)
+            GlassButton(a.text, modFor(a).fillMaxWidth(), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick)
         }
     }
 }
@@ -195,13 +228,14 @@ fun GlassConfirm(
     onDismissRequest: () -> Unit, title: String, confirmText: String, onConfirm: () -> Unit, modifier: Modifier = Modifier, message: String? = null,
     dismissText: String = "取消", destructive: Boolean = false, confirmEnabled: Boolean = true, icon: ImageVector? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
+    initialFocusRequester: FocusRequester? = null,
 ) = GlassAlert(
     onDismissRequest, title,
     listOf(
         DialogAction(dismissText, onClick = onDismissRequest),
         DialogAction(confirmText, if (destructive) ButtonTone.Danger else ButtonTone.Primary, confirmEnabled, onClick = onConfirm),
     ),
-    modifier, message, icon, content = content,
+    modifier, message, icon, content = content, initialFocusRequester = initialFocusRequester,
 )
 
 // MARK: bottom sheet
@@ -300,16 +334,17 @@ fun GlassMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier.widthIn(min = 168.dp, max = 320.dp).padding(horizontal = 6.dp),
         offset = offset,
         shape = MenuShape,
-        containerColor = c.sheet.copy(alpha = 0.985f),
+        containerColor = if (isTv) { if (c.dark) Color(0xFF202329) else Color(0xFFF4F5F7) } else c.sheet.copy(alpha = 0.985f),
         tonalElevation = 0.dp,
-        shadowElevation = 14.dp,
-        border = androidx.compose.foundation.BorderStroke(0.8.dp, Brush.verticalGradient(
+        shadowElevation = if (isTv) 0.dp else 14.dp,
+        border = androidx.compose.foundation.BorderStroke(if (isTv) 1.dp else 0.8.dp, if (isTv) Brush.verticalGradient(listOf(if (c.dark) Color.White.copy(0.10f) else Color.Black.copy(0.10f))) else Brush.verticalGradient(
             if (c.dark) listOf(Color.White.copy(0.20f), Color.White.copy(0.06f)) else listOf(Color.White, Color.Black.copy(0.08f)))),
         content = content,
     )

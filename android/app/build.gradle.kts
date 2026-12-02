@@ -19,8 +19,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1641
-        versionName = "1.6.41-android"
+        versionCode = 1642
+        versionName = "1.6.42-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaquopy requires an explicit ABI list (each one costs about 17 MB): ARM by default, emulators with
         // -Pidj.abis=arm64-v8a,armeabi-v7a,x86_64. Without Python every ABI of the native dependencies is packaged.
@@ -77,7 +77,7 @@ if (withPython) {
         defaultConfig {
             // newest Python with wheels for both 32- and 64-bit ARM
             version = "3.11"
-            pip { listOf("requests", "lxml", "pycryptodome", "pyquery", "beautifulsoup4").forEach { install(it) } }
+            pip { listOf("requests", "lxml", "pycryptodome", "pyquery", "cssselect<1.6", "beautifulsoup4", "soupsieve<2.8").forEach { install(it) } }
         }
         sourceSets.getByName("main") { setSrcDirs(listOf(layout.buildDirectory.dir("generated/tvbox-py").get().asFile)) }
     }
@@ -118,8 +118,9 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.5.0")
     // AndroidLiquidGlass (Apache-2.0): liquid glass backdrop refraction & vibrancy for floating navigation
     implementation("io.github.kyant0:backdrop:1.0.0")
-    // ZXing core (Apache-2.0): QR code generation for the WeChat scan-to-add import (no scanner needed on TV)
+    // ZXing core + scanner (Apache-2.0): TV add-by-URL QR scanning and existing QR generation.
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
     // Host API of TVBox jars (com.github.catvod.utils.Json and jars compiled against the host's gson)

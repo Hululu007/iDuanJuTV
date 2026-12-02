@@ -41,7 +41,7 @@
 
 ## 下载
 
-请前往 [Releases 页面](https://github.com/my-name-is-alan/iDuanJu/releases) 下载（iOS 提供未签名 IPA，需自签或巨魔安装；Android 提供已签名 APK）。
+请前往 [Releases 页面](https://github.com/funwukong/iDuanJuTV/releases) 下载（iOS 提供未签名 IPA，需自签或巨魔安装；Android 提供已签名 APK）。
 
 安装后请在「我的 → 插件 / TVBox 配置 / Telegram 频道」中导入你自己的内容。**本仓库与 Releases 均不提供任何插件或源。**
 

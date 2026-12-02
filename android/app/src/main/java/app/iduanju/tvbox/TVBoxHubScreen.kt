@@ -63,6 +63,7 @@ import app.iduanju.ui.components.DSProgressBar
 import app.iduanju.ui.components.DSStatus
 import app.iduanju.ui.components.IconWell
 import app.iduanju.ui.components.LocalLayoutMetrics
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.MiniButton
 import app.iduanju.ui.components.MoreLink
 import app.iduanju.ui.components.PillButton
@@ -86,6 +87,7 @@ private val DockSpace = 112.dp
 fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit, onPlay: (sid: String, index: Int) -> Unit) {
     val store = IdjApp.instance.tvbox
     val model = viewModel<TVBoxHubModel>()
+    val isTv = LocalTvMode.current
     val adult = IdjApp.instance.cms.adultUnlocked
     val repo = store.activeRepo
     // before any pane is created for this state of the config
@@ -100,9 +102,33 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
 
     DSPage(cool = model.mode == 1) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            val searchable = remember(sites, repo?.trusted) {
+                sites.filter { it.site.searchable && it.site.kind != SiteKind.Unsupported && (repo?.trusted == true || !it.site.kind.isCode) }
+            }
+            val topSearch = model.search
+            val topFocus = LocalFocusManager.current
+            BackHandler(model.mode == 0 && topSearch.active) { topSearch.clear() }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SegmentedTabs(listOf(0, 1), model.mode, { if (it == 0) "点播" else "直播" }, { model.mode = it }, Modifier.width(140.dp))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (model.mode == 0 && store.loaded && repo != null && repo.error == null && site != null) {
+                    TvSearchField(
+                        topSearch.query,
+                        { topSearch.query = it; if (it.isEmpty() && topSearch.active) topSearch.clear() },
+                        if (topSearch.all) "全部 ${searchable.size} 站" else "搜索 ${site.site.name}",
+                        Modifier.weight(1f),
+                        onSearch = { topFocus.clearFocus(); topSearch.submit(site.uid, searchable) },
+                    ) {
+                        Row(Modifier.padding(end = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ToneChip("本站", !topSearch.all, small = true) {
+                                if (topSearch.all) { topSearch.all = false; if (topSearch.active) topSearch.submit(site.uid, searchable) }
+                            }
+                            ToneChip("全部", topSearch.all, small = true) {
+                                if (!topSearch.all) { topSearch.all = true; if (topSearch.query.isNotBlank()) topSearch.submit(site.uid, searchable) }
+                            }
+                        }
+                    }
+                } else Spacer(Modifier.weight(1f))
+                Box(Modifier.widthIn(max = 220.dp), contentAlignment = Alignment.CenterEnd) {
                     val label = if (model.mode == 0) site?.site?.name else live?.live?.name
                     if (label != null) CapsuleButton(label, trailing = Icons.Rounded.KeyboardArrowDown) { picker = true }
                 }
@@ -116,7 +142,7 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
                     if (repo.error != null) TvEmpty("配置无法读取", repo.error, "去配置管理", onAction = onOpenConfig)
                     else if (model.mode == 0) {
                         if (site == null) TvEmpty("没有可用的点播站点", "可以在配置里启用站点，或换一个配置。", "去配置管理", onAction = onOpenConfig)
-                        else VodSection(model, repo, site, sites, onOpenDetail, onPlay, onTrust = { asking = true })
+                        else VodSection(model, repo, site, sites, onOpenDetail, onPlay, isTv = isTv, onTrust = { asking = true })
                     } else {
                         if (live == null) TvEmpty("没有直播源", "当前配置没有启用的直播列表。", "去配置管理", onAction = onOpenConfig)
                         else key(live.uid) { LiveSection(model.live(live.uid), live, onPlay) }
@@ -150,7 +176,7 @@ private fun TrustBanner(repo: TVBoxRepo, onAsk: () -> Unit) {
 // ---------------------------------------------------------------------------------------------------------------- vod
 
 @Composable
-private fun VodSection(model: TVBoxHubModel, repo: TVBoxRepo, site: TVBoxSiteRef, sites: List<TVBoxSiteRef>, onOpenDetail: (String) -> Unit, onPlay: (String, Int) -> Unit, onTrust: () -> Unit) {
+private fun VodSection(model: TVBoxHubModel, repo: TVBoxRepo, site: TVBoxSiteRef, sites: List<TVBoxSiteRef>, onOpenDetail: (String) -> Unit, onPlay: (String, Int) -> Unit, isTv: Boolean, onTrust: () -> Unit) {
     val focus = LocalFocusManager.current
     val search = model.search
     val pane = model.site(site.uid)
@@ -158,12 +184,12 @@ private fun VodSection(model: TVBoxHubModel, repo: TVBoxRepo, site: TVBoxSiteRef
     val blocked = site.site.kind.isCode && !repo.trusted
     LaunchedEffect(pane, blocked) { if (!blocked) pane.ensure() }
     val submit = { focus.clearFocus(); search.submit(site.uid, searchable) }
-    BackHandler(search.active) { search.clear() }
     BackHandler(!search.active && pane.folders.isNotEmpty()) { pane.folders.removeAt(pane.folders.lastIndex) }
 
     Column(Modifier.fillMaxSize()) {
-        TvSearchField(
-            search.query, { search.query = it; if (it.isEmpty() && search.active) search.clear() }, if (search.all) "搜索全部 ${searchable.size} 个站点" else "搜索 ${site.site.name}",
+        if (!isTv) TvSearchField(
+            search.query, { search.query = it; if (it.isEmpty() && search.active) search.clear() },
+            if (search.all) "搜索全部 ${searchable.size} 个站点" else "搜索 ${site.site.name}",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp), onSearch = submit,
         ) {
             Row(Modifier.padding(end = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -425,7 +451,7 @@ private fun LiveSection(pane: LivePane, live: TVBoxLiveRef, onPlay: (String, Int
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TvSearchField(query, { query = it }, "搜索 ${pane.rows.size} 个频道", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (!LocalTvMode.current) TvSearchField(query, { query = it }, "搜索 ${pane.rows.size} 个频道", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (query.isBlank() && groups.size > 2) ChipRow(groups, pane.group, { g -> if (pane.data?.list?.groups?.firstOrNull { it.name == g }?.let { pane.locked(it) } == true) "$g（已锁）" else LivePane.label(g) }, { g ->
             val target = pane.data?.list?.groups?.firstOrNull { it.name == g }
             if (target != null && pane.locked(target)) locked = target else pane.group = g

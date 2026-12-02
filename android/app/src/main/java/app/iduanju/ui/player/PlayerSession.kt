@@ -175,6 +175,8 @@ class PlayerSession internal constructor(
     internal var beforePrepare: () -> Unit = {}
     /** False while the video has no surface (screen off, app in the background): no first frame can be rendered then. */
     internal var hasSurface: () -> Boolean = { true }
+    @Volatile var isTvPlayback: Boolean = false
+    @Volatile var fillVideo: Boolean = false
     /** The last episode ended and nothing follows. */
     internal var onFinalEnded: () -> Unit = {}
     /** The centre transport stays hidden after an episode change until the user taps. */
@@ -703,14 +705,16 @@ class PlayerSession internal constructor(
     }
 
     /** 换线路 on the error card: the next line / quality by hand. */
-    fun switchSource() {
+    fun switchSource(direction: Int = 1) {
         val n = streams.size
         if (n > 1) {
-            val i = streams.indexOfFirst { it.streamId == stream?.streamId }
-            val next = streams[(i + 1).mod(n)]
-            if (!multiLine || i + 1 < n) { autoSwitches = 0; triedStreams.clear(); load(resumeAnchor(), forced = next); return }
+            val i = streams.indexOfFirst { it.streamId == stream?.streamId }.coerceAtLeast(0)
+            val next = streams[(i + direction).mod(n)]
+            autoSwitches = 0; triedStreams.clear(); triedLines.clear(); refreshed = false
+            load(resumeAnchor(), forced = next)
+            return
         }
-        if (multiLine) selectLine((lineIndex + 1).mod(lines.size)) else retry()
+        if (multiLine) selectLine((lineIndex + direction).mod(lines.size)) else retry()
     }
 
     private fun onFailed(e: PlaybackException) {

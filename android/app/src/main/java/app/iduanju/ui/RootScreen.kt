@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -64,7 +65,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 /** Dynamic root pages: 首页 + 我的, plus TVBox only after a TVBox config is imported. */
-private val RootRoutes = setOf("home", "tvbox", "profile")
+private val RootRoutes = setOf("home", "tvbox", "profile", "search")
 
 /** Lets deep rows (继续观看 · 全部) open a route without threading callbacks through every page. */
 val LocalNavigate = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -72,20 +73,44 @@ val LocalNavigate = androidx.compose.runtime.staticCompositionLocalOf<(String) -
 @Composable
 fun RootScreen(initialRoute: String? = null) {
     val nav = rememberNavController()
+    val isTv = LocalTvMode.current
     LaunchedEffect(initialRoute) {
         val to = initialRoute?.takeUnless { it == "home" } ?: return@LaunchedEffect
         nav.currentBackStackEntryFlow.first() // the graph is set while the first frame is laid out
         runCatching { nav.navigate(to) }
     }
-    val updater = app.iduanju.IdjApp.instance.updater
-    LaunchedEffect(Unit) { updater.autoCheck() }
+    val appInstance = app.iduanju.IdjApp.instance
+    var updater by remember { mutableStateOf<app.iduanju.update.AppUpdater?>(null) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { appInstance.hgWebAccount }
+            runCatching { appInstance.updater.also { updater = it }.autoCheck() }
+        }
+    }
     // The first player opens without paying for codec lists and native libraries on the main thread.
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1_500)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
     }
-    val hasTvbox = app.iduanju.IdjApp.instance.tvbox.repos.isNotEmpty()
-    val tabRoutes = remember(hasTvbox) { if (hasTvbox) listOf("home", "tvbox", "profile") else listOf("home", "profile") }
+    var hasTvbox by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv) {
+        if (isTv) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val started = android.os.SystemClock.elapsedRealtime()
+                val store = appInstance.tvbox
+                while (!store.loaded) kotlinx.coroutines.delay(20)
+                android.util.Log.i("IDJ-Startup", "TVBox ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    hasTvbox = store.repos.isNotEmpty()
+                }
+            }
+        } else hasTvbox = appInstance.tvbox.repos.isNotEmpty()
+    }
+    val tabRoutes = remember(hasTvbox, isTv) {
+        if (isTv) buildList {
+            add("home"); add("search"); if (hasTvbox) add("tvbox"); add("profile")
+        } else if (hasTvbox) listOf("home", "tvbox", "profile") else listOf("home", "profile")
+    }
     var tab by remember { mutableIntStateOf(0) }
     val back = nav.currentBackStackEntryAsState().value
     val route = back?.destination?.route ?: "home"
@@ -96,12 +121,11 @@ fun RootScreen(initialRoute: String? = null) {
     val atRoot = route in RootRoutes
     /** Backdrop for the floating liquid-glass navigation bar: everything the NavHost draws. */
     val bgColor = IdjThemeColors.bg
-    val backdrop = rememberLayerBackdrop {
+    val backdrop = if (isTv) null else rememberLayerBackdrop {
         drawRect(bgColor)
         drawContent()
     }
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val isTv = LocalTvMode.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val metrics = remember(maxWidth, maxHeight, cfg.smallestScreenWidthDp, isTv) {
@@ -149,9 +173,10 @@ fun RootScreen(initialRoute: String? = null) {
                 }
             }
         }
-        val navItems = remember(hasTvbox) {
+        val navItems = remember(hasTvbox, isTv) {
             buildList<Pair<String, @Composable (Boolean) -> Unit>> {
                 add("首页" to { on -> Icon(Icons.Filled.Home, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
+                if (isTv) add("搜索" to { on -> Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
                 if (hasTvbox) add("TVBox" to { on -> Icon(Icons.Filled.LiveTv, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
                 add("我的" to { on -> Icon(Icons.Filled.Person, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
             }
@@ -170,6 +195,8 @@ fun RootScreen(initialRoute: String? = null) {
             val cur = nav.currentBackStackEntry?.destination?.route
             if (target == "home") {
                 goHome()
+            } else if (target == "search") {
+                if (cur != "search") nav.navigate("search") { launchSingleTop = true }
             } else if (cur != target) {
                 if (cur == "search" || cur?.startsWith("actorSearch/") == true) nav.popBackStack()
                 nav.navigate(target) {
@@ -192,7 +219,7 @@ fun RootScreen(initialRoute: String? = null) {
             LocalNavigate provides navigate,
             LocalLayoutMetrics provides metrics,
             // Root backdrop is only active while the NavHost is recorded into it (chrome nav visible).
-            LocalRootBackdrop provides (if (showChromeNav) backdrop else null),
+            LocalRootBackdrop provides (if (showChromeNav && !isTv) backdrop else null),
         ) {
             Row(Modifier.fillMaxSize().then(if (showChromeNav && !metrics.useRail) Modifier.nestedScroll(dockScroll) else Modifier)) {
                 if (showChromeNav && metrics.useRail) {
@@ -208,7 +235,7 @@ fun RootScreen(initialRoute: String? = null) {
                     NavHost(
                         nav,
                         startDestination = "home",
-                        modifier = Modifier.weight(1f).fillMaxHeight().then(if (showChromeNav) Modifier.layerBackdrop(backdrop) else Modifier),
+                        modifier = Modifier.weight(1f).fillMaxHeight().then(if (showChromeNav && !isTv) Modifier.layerBackdrop(backdrop!!) else Modifier),
                         // The library default is a 700 ms cross-fade; back stack and predictive back are untouched.
                         enterTransition = { if (targetState.destination.route in RootRoutes) Motion.tabEnter else Motion.pagePushEnter },
                         exitTransition = { if (targetState.destination.route in RootRoutes) Motion.tabExit else Motion.pagePushExit },
@@ -247,6 +274,7 @@ fun RootScreen(initialRoute: String? = null) {
                         composable("profile") { ProfileScreen(onOpenDetail = { nav.navigate(Routes.detail(it)) }) }
                         composable("hongguo-login") { app.iduanju.ui.profile.HongguoLoginScreen(onBack = { nav.popBackStack() }) }
                         composable("sources") { app.iduanju.ui.profile.SourcesScreen(onBack = { nav.popBackStack() }) }
+                        composable("content-filter") { if (LocalTvMode.current) app.iduanju.ui.profile.ContentFilterScreen(onBack = { nav.popBackStack() }) else nav.popBackStack() }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
                         composable("channels") { app.iduanju.tg.ChannelFeedPage(onPlay = { nav.navigate(Routes.player(it, 0)) }) }
                         composable("licenses") { app.iduanju.ui.profile.LicensesScreen(onBack = { nav.popBackStack() }) }
@@ -323,9 +351,9 @@ fun RootScreen(initialRoute: String? = null) {
         GlassToastHost(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = if (showChromeNav && !metrics.useRail) 82.dp else 28.dp),
-            backdrop = if (showChromeNav) backdrop else null,
+            backdrop = if (showChromeNav && !isTv) backdrop else null,
         )
-        app.iduanju.update.UpdateDialog(updater)
+        updater?.let { app.iduanju.update.UpdateDialog(it) }
         app.iduanju.ui.components.SiteVerifyHostOverlay()
     }
 }

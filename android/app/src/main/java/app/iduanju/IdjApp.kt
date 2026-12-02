@@ -1,6 +1,12 @@
 package app.iduanju
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.iduanju.core.hongguo.HGPlayerDevice
 import app.iduanju.core.hongguo.HongguoClient
 import app.iduanju.data.LibraryStore
@@ -9,24 +15,25 @@ import app.iduanju.data.SettingsStore
 class IdjApp : Application(), coil.ImageLoaderFactory {
     lateinit var settings: SettingsStore
         private set
-    lateinit var hongguo: HongguoClient
-        private set
-    lateinit var hgWebAccount: app.iduanju.data.HongguoWebAccount
-        private set
+    val hongguo: HongguoClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { HongguoClient(filesDir) }
+    val hgWebAccount: app.iduanju.data.HongguoWebAccount by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.data.HongguoWebAccount(this) }
     lateinit var library: LibraryStore
         private set
     lateinit var cms: app.iduanju.data.CMSStore
-    lateinit var tvbox: app.iduanju.tvbox.TVBoxStore
-        private set
+    val tvbox: app.iduanju.tvbox.TVBoxStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.tvbox.TVBoxStore(this) }
     lateinit var plugins: app.iduanju.plugin.PluginStore
         private set
-    lateinit var tg: app.iduanju.tg.TGStore
-        private set
-    lateinit var manga: app.iduanju.manga.MangaStore
-        private set
-    lateinit var huangguo: app.iduanju.core.huangguo.HuangguoClient
-        private set
-    lateinit var updater: app.iduanju.update.AppUpdater
+    /**
+     * TV 启动优化（硬规定：手机/平板行为不变）：频道(tg)/漫画(manga)/黄果 不是首帧依赖
+     * （TV 已去掉阅读与频道页签），改为懒加载；手机/平板在 onCreate 里按旧顺序强制初始化。
+     */
+    val tg: app.iduanju.tg.TGStore by lazy { app.iduanju.tg.TGStore(this) }
+    val manga: app.iduanju.manga.MangaStore by lazy { app.iduanju.manga.MangaStore(this) }
+    val huangguo: app.iduanju.core.huangguo.HuangguoClient by lazy {
+        app.iduanju.core.huangguo.HuangguoClient(filesDir, app.iduanju.huangguo.PrefsMap(this), app.iduanju.huangguo.WebViewCookieJar)
+    }
+    val updater: app.iduanju.update.AppUpdater by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.update.AppUpdater(this) }
+    lateinit var contentFilter: app.iduanju.data.ContentFilterStore
         private set
 
     /** Covers: 黄果 CDNs obfuscate images (AES / XOR) — decoded in an OkHttp interceptor; TVBox covers carry request headers. */
@@ -38,27 +45,107 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         .components { add(app.iduanju.tvbox.TVBoxPictureInterceptor); add(app.iduanju.plugin.PluginImageFetcher.Factory()) }
         .crossfade(true).build()
 
+    enum class TvStartupState { Loading, Ready, Timeout, Failed }
+
+    // 只有 TV 使用这组启动状态；手机/平板仍走原同步初始化路径。
+    var tvStartupState by mutableStateOf(TvStartupState.Loading)
+        private set
+    var tvStartupMessage by mutableStateOf<String?>(null)
+        private set
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val initLock = Any()
+    private val tvInitExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "idj-tv-init").apply { priority = Thread.NORM_PRIORITY - 1 } }
+    private var initGeneration = 0
+
     override fun onCreate() {
         super.onCreate()
         instance = this
-        settings = SettingsStore(this)
+        val tv = app.iduanju.ui.components.isTelevision(this)
+        if (tv) {
+            startTvInitialization()
+        } else {
+            // 手机/平板：原有同步初始化顺序保持原样；不经过 TV 后台初始化路径。
+            settings = SettingsStore(this)
+            HGPlayerDevice.storageDir = filesDir
+            app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
+            HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
+            app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
+            library = LibraryStore(this)
+            cms = app.iduanju.data.CMSStore(this)
+            tvbox
+            plugins = app.iduanju.plugin.PluginStore(this)
+            listOf(tg, manga, huangguo)
+            app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
+            // Preserve phone/tablet eager startup behavior for these services.
+            hongguo; hgWebAccount; updater
+            tvStartupState = TvStartupState.Ready
+        }
+    }
+
+    /** 仅 TV 使用：只在启动门禁中准备首页首帧依赖，逐项记录耗时。 */
+    private fun initializeTvStores() {
+        fun stage(name: String, block: () -> Unit) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            block()
+            android.util.Log.i("IDJ-Startup", "$name ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
+        }
+        stage("settings") { settings = SettingsStore(this) }
+        stage("content-filter") {
+            contentFilter = app.iduanju.data.ContentFilterStore(this)
+            contentFilter.apply()
+        }
         HGPlayerDevice.storageDir = filesDir
         app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
-        HGPlayerDevice.overrideProvider = {
-            settings.playerDeviceOverride()?.let { it }
-        }
-        hongguo = HongguoClient(filesDir)
-        hgWebAccount = app.iduanju.data.HongguoWebAccount(this)
+        HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
+        stage("library") { library = LibraryStore(this) }
+        stage("cms") { cms = app.iduanju.data.CMSStore(this) }
+        stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this) }
         app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
-        library = LibraryStore(this)
-        cms = app.iduanju.data.CMSStore(this)
-        tvbox = app.iduanju.tvbox.TVBoxStore(this)
-        plugins = app.iduanju.plugin.PluginStore(this)
-        tg = app.iduanju.tg.TGStore(this)
-        manga = app.iduanju.manga.MangaStore(this)
-        huangguo = app.iduanju.core.huangguo.HuangguoClient(filesDir, app.iduanju.huangguo.PrefsMap(this), app.iduanju.huangguo.WebViewCookieJar)
         app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
-        updater = app.iduanju.update.AppUpdater(this)
+        // Keep construction behind lazy properties. Home/feed services initialize after the TV frame is usable.
+    }
+
+    /** TV 后台初始化：首帧只显示载入页，配置/插件仓库/QuickJS 预热不阻塞 Activity 主线程。 */
+    private fun startTvInitialization() {
+        val generation = synchronized(initLock) { initGeneration += 1; initGeneration }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        postStartup(generation, TvStartupState.Loading, null)
+        tvInitExecutor.execute {
+            try {
+                android.util.Log.i("IDJ-Startup", "TV store initialization started")
+                initializeTvStores()
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                android.util.Log.i("IDJ-Startup", "TV stores ready in ${elapsed}ms")
+                // Publish the first usable frame before background hydration of non-home services.
+                postStartup(generation, TvStartupState.Ready, null)
+            } catch (e: Throwable) {
+                android.util.Log.e("IDJ-Startup", "TV store initialization failed", e)
+                postStartup(generation, TvStartupState.Failed, e.message ?: "初始化失败")
+            }
+        }
+        Thread({
+            Thread.sleep(3_000)
+            synchronized(initLock) { if (generation != initGeneration) return@Thread }
+            mainHandler.post {
+                synchronized(initLock) { if (generation != initGeneration) return@post }
+                if (tvStartupState == TvStartupState.Loading) {
+                    tvStartupMessage = "加载超过 3 秒"
+                    tvStartupState = TvStartupState.Timeout
+                }
+            }
+        }, "idj-tv-init-watchdog").start()
+    }
+
+    private fun postStartup(generation: Int, state: TvStartupState, message: String?) {
+        mainHandler.post {
+            synchronized(initLock) { if (generation != initGeneration) return@post }
+            tvStartupMessage = message
+            tvStartupState = state
+        }
+    }
+
+    fun retryTvInitialization() {
+        if (app.iduanju.ui.components.isTelevision(this)) startTvInitialization()
     }
 
     companion object {
