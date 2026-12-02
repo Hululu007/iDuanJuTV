@@ -40,7 +40,6 @@ jobs:
         with:
           python-version: '3.11'
       - uses: gradle/actions/setup-gradle@v4
-      - uses: android-actions/setup-android@v3
       - name: Require distribution signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -61,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == "v1.6.42-android" ]]
+          test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" || { echo 'Android SDK build-tools missing on runner' >&2; exit 1; }
           ./gradlew :app:assembleRelease -Pidj.python=true --no-daemon --max-workers=2
       - name: Verify manifest, signature, Leanback entry and checksum
         shell: bash
