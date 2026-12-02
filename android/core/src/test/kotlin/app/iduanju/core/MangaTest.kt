@@ -9,7 +9,7 @@ import java.io.File
 
 /** Ported from iOS TelegramMangaTests (manga parts, same fixtures). */
 class MangaTest {
-    private fun fx(n: String) = File("../../STVTests/Fixtures/$n").readText()
+    private fun fx(n: String) = File("../test-assets/$n").readText()
 
     @Test fun baozi() {
         val l = BaoziProvider.parseList(fx("manga_baozi_list.json"))

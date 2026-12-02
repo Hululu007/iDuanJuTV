@@ -8,10 +8,9 @@ val withPython = providers.gradleProperty("idj.python").orNull == "true"
 if (withPython) apply(plugin = "com.chaquo.python")
 
 android {
-    // Local color-bar fixture is Debug-only; no sample media is added to a Release artifact.
-    sourceSets.getByName("debug").assets.srcDir("../../STVTests/Fixtures")
-    // Exact user collection supplied locally for native QA, never bundled in a release APK.
-    sourceSets.getByName("androidTest").assets.srcDir("../../STVTests/Fixtures")
+    // TVBox test cases: debug build assets only, never a Release artifact.
+    sourceSets.getByName("debug").assets.srcDir("../test-assets")
+    sourceSets.getByName("androidTest").assets.srcDir("../test-assets")
 
     namespace = "app.iduanju"
     compileSdk = 35
@@ -84,7 +83,7 @@ if (withPython) {
     tasks.configureEach { if (name.contains("Python") && name != "copyTVBoxPython") dependsOn(copyTVBoxPython) }
 }
 val copySharedLicenses by tasks.registering(Sync::class) {
-    from(rootProject.file("../STV/Resources/Licenses")) { include("HGCurrentPlayer-*", "FFmpeg-LGPL-2.1.txt") }
+    from(rootProject.file("../licensing")) { include("HGCurrentPlayer-*", "FFmpeg-LGPL-2.1.txt") }
     into(layout.buildDirectory.dir("generated/idj-assets/licenses"))
 }
 tasks.named("preBuild") { dependsOn(copySharedLicenses, copyTVBoxScripts, copyTVBoxPython) }

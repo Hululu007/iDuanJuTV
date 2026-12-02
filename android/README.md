@@ -1,6 +1,6 @@
 # i短剧 Android
 
-原生 Kotlin + Jetpack Compose，目标与 iOS 功能对齐。计划见 [PLAN_ZH.md](PLAN_ZH.md)，进度见 [PROGRESS.md](PROGRESS.md)。
+原生 Kotlin + Jetpack Compose 的 Android TV 应用：Leanback 入口、遥控器焦点导航、TVBox / idj1 插件播放。
 
 当前 Android TV 版本：**1.6.42-android (1642)**。
 

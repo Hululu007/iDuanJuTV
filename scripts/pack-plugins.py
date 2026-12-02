@@ -9,7 +9,7 @@ import base64, hashlib, json, os, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src_dir = os.path.join(root, "PluginsSrc")
-out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "STV", "Resources", "Plugins")
+out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "android", "app", "src", "main", "assets", "plugins")
 os.makedirs(out_dir, exist_ok=True)
 for name in sorted(os.listdir(src_dir)):
     d = os.path.join(src_dir, name)

@@ -8,7 +8,7 @@ import java.io.File
 
 /** Ported from iOS TelegramMangaTests (same fixtures, STVTests/Fixtures). */
 class TGParserTest {
-    private fun fx(n: String) = File("../../STVTests/Fixtures/$n").readText()
+    private fun fx(n: String) = File("../test-assets/$n").readText()
 
     @Test fun telegram() {
         val p = TGParser.page(fx("tg_telegram.html"), "telegram")
