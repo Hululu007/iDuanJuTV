@@ -32,7 +32,7 @@ android {
             if (!path.isNullOrBlank()) {
                 storeFile = file(path)
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = "iduanju"
+                keyAlias = System.getenv("ANDROID_KEYSTORE_ALIAS") ?: "iduanju"
                 keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
             }
         }

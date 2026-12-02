@@ -2,11 +2,9 @@
 
 原生 Kotlin + Jetpack Compose，目标与 iOS 功能对齐。计划见 [PLAN_ZH.md](PLAN_ZH.md)，进度见 [PROGRESS.md](PROGRESS.md)。
 
-当前版本：**1.5.10-android (1510)**。
+当前 Android TV 版本：**1.6.42-android (1642)**。
 
-下载 [1.5.10 小说统一主题版](https://github.com/funwukong/iDuanJuTV/releases/tag/v1.5.10-novel-android)：包含小说改动及上一版红果修复；与 1.5.8 分发签名相同，可覆盖安装。下载 APK，SHA-256 见 Release 附件。
-
-[直接下载 Android APK](https://github.com/funwukong/iDuanJuTV/releases/download/v1.5.10-novel-android/iDuanJu-1.5.10-novel-android.apk)；iOS 用户请前往 [iOS 1.5 build 10 发布页](https://github.com/funwukong/iDuanJuTV/releases/tag/v1.5b10-novel)。旧版 Release 已清理，仅保留这两个新版。
+Android TV 正式版将在分发签名校验通过后发布到 [v1.6.42-android Release](https://github.com/funwukong/iDuanJuTV/releases/tag/v1.6.42-android)。该版本使用独立的 Android TV 分发证书；从旧签名包迁移需要先卸载旧版再安装，后续使用本 TV 证书升级。
 
 本轮修复番茄脚本兼容及 Android ICU 正则、JSON 桥接差异；番茄、书旗的榜单、搜索、目录、前三章正文及离线缓存已在 Android 模拟器实网验证。榜单、搜索、书源配置、缓存下载统一使用应用主题，书源配置与下载改为完整页面。详见 [本轮验收记录](../docs/novel-followup-20261117.md)。
 
