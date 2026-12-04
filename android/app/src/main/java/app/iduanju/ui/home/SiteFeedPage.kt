@@ -11,11 +11,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -201,12 +198,6 @@ fun FeedGrid(key: String, cats: List<Pair<String, String>>, load: (String, Int) 
                 }
             }
         }
-        RefreshDisc(refreshing, !loading, gridBackdrop, Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = rootBottomInset() + 12.dp)) {
-            scope.launch {
-                grid.animateScrollToItem(0)
-                more(reset = true)
-            }
-        }
     }
 }
 
@@ -222,15 +213,3 @@ private fun CategoryChips(cats: List<Pair<String, String>>, selected: Int, state
     }
 }
 
-/** Floating 刷新 disc (iOS `home.dynamic.refresh`), glass over the feed. */
-@Composable
-private fun RefreshDisc(refreshing: Boolean, enabled: Boolean, backdrop: Backdrop?, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.size(46.dp).glassSurface(CircleShape, backdrop = backdrop, shadowRadius = 10.dp)
-            .pressClick(0.92f, enabled, "刷新列表", onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (refreshing) GlassSpinner(size = 20.dp, stroke = 2.dp)
-        else Icon(Icons.Rounded.Refresh, null, Modifier.size(20.dp), tint = IdjThemeColors.text)
-    }
-}

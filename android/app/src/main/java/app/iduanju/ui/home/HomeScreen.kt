@@ -768,7 +768,8 @@ private fun homeShelfMeta(s: HGSeries): String {
 @Composable
 fun HomePosterCard(s: HGSeries, onOpen: (String) -> Unit) {
     val c = IdjThemeColors
-    Column(Modifier.pressClick(0.97f, label = s.title) {
+    // TV：遥控焦点停留 250ms 即预取详情（手机/平板拿到原 Modifier，行为不变）。
+    Column(Modifier.tvPrefetchDetail(s.seriesId).pressClick(0.97f, label = s.title) {
         app.iduanju.data.Catalog.rememberPreview(s.seriesId, s.title, s.cover)
         onOpen(s.seriesId)
     }) {

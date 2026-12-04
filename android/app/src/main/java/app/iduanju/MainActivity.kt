@@ -82,6 +82,12 @@ class MainActivity : ComponentActivity() {
         PipHost.onUserLeaveHint?.invoke()
     }
 
+    // 与手机版一致：切到后台补一次 WebDAV 自动同步（未开启/90 秒内已同步会直接返回）。
+    override fun onStop() {
+        super.onStop()
+        (application as? IdjApp)?.syncWebDavOnBackground()
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PipHost.isInPip.value = isInPictureInPictureMode

@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
 import app.iduanju.data.AppBackup
-import app.iduanju.data.BackupTransfer
 import app.iduanju.data.HongguoWebAccount
 import app.iduanju.data.WatchProgress
 import app.iduanju.plugin.PluginAccountManager
@@ -68,7 +67,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     var message by remember { mutableStateOf<String?>(null) }
     var loginPluginId by remember { mutableStateOf<String?>(null) }
     var confirmLogoutPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var backupMode by remember { mutableStateOf<BackupTransfer.Mode?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it) }
@@ -180,11 +178,11 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         if (!isTv) item("manage", "group") { ManageGroup(ia, go, null) {} }
         item("backup", "group") {
             GroupItem("数据备份与迁移") {
-                LinkRow("从手机导入（局域网）", ProfileIcons.download, sub = "手机扫码上传 .idjbackup，电视自动恢复") { backupMode = BackupTransfer.Mode.Import }
+                val wd = ia.webdav
+                LinkRow("WebDAV 多端同步", ProfileIcons.sync, trailing = wd.statusBadge,
+                    sub = "与手机版双向合并进度、收藏、插件与 TVBox 配置") { go("webdav") }
                 RowDivider()
-                LinkRow("导出到手机（局域网）", ProfileIcons.sync, sub = "手机扫码直接下载电视生成的备份") { backupMode = BackupTransfer.Mode.Export }
-                RowDivider()
-                LinkRow(if (backupBusy) "正在处理备份…" else "导出到文件（.idjbackup）", ProfileIcons.license,
+                LinkRow(if (backupBusy) "正在处理备份…" else "导出完整备份（.idjbackup）", ProfileIcons.download,
                     sub = "插件、账号会话、TVBox 配置、历史与收藏") {
                     if (!backupBusy) exportBackupLauncher.launch(AppBackup.defaultFileName())
                 }
@@ -212,8 +210,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         if (!isTv) item("look", "group") { GroupItem("外观") { AppearanceRows() } }
         item("about", "group") {
             GroupItem {
-                LinkRow("开源许可", ProfileIcons.license) { go("licenses") }
-                RowDivider()
                 val up = ia.updater
                 LinkRow("检查更新", ProfileIcons.update, trailing = if (up.checking) "检查中…" else up.currentVersion.joinToString(".")) {
                     scope.launch { up.manualCheck()?.let(notify) }
@@ -256,9 +252,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 }
             },
         )
-    }
-    backupMode?.let { mode ->
-        BackupTransferDialog(mode, onDismiss = { backupMode = null }, onResult = notify)
     }
 }
 

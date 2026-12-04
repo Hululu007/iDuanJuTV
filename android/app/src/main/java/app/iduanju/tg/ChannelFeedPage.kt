@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -133,7 +132,6 @@ fun ChannelFeedPage(onPlay: (String) -> Unit) {
                     Text(if (store.loading.isEmpty()) "${feed.total} 条 · 已屏蔽 ${feed.blocked}" else "刷新中…", color = c.secondary, fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     PlainIconButton(Icons.Filled.Tune, "频道与屏蔽规则") { manage = true }
-                    PlainIconButton(Icons.Filled.Refresh, "刷新") { scope.launch { store.refresh(only, adult) } }
                 }
             }
             item("chips", "chips") {
@@ -156,7 +154,7 @@ fun ChannelFeedPage(onPlay: (String) -> Unit) {
             else if (feed.entries.isEmpty()) {
                 if (store.loading.isNotEmpty() || !feed.ready) items(3, key = { "skeleton$it" }, contentType = { "skeleton" }) { PostSkeleton() }
                 else item("wait", "state") {
-                    Text("下拉刷新，或点右上角 ↻", color = c.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 60.dp))
+                    Text("下拉刷新", color = c.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 60.dp))
                 }
             }
             items(feed.entries, key = { it.id }, contentType = { if (feed.verdicts[it.id]?.blocked == true && it.id !in expanded) "folded" else "post" }) { p ->

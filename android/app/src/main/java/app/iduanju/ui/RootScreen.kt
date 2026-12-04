@@ -287,8 +287,8 @@ fun RootScreen(initialRoute: String? = null) {
                         composable("sources") { app.iduanju.ui.profile.SourcesScreen(onBack = { nav.popBackStack() }) }
                         composable("content-filter") { if (LocalTvMode.current) app.iduanju.ui.profile.ContentFilterScreen(onBack = { nav.popBackStack() }) else nav.popBackStack() }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
+                        composable("webdav") { app.iduanju.ui.profile.WebDAVSyncScreen(onBack = { nav.popBackStack() }) }
                         composable("channels") { app.iduanju.tg.ChannelFeedPage(onPlay = { nav.navigate(Routes.player(it, 0)) }) }
-                        composable("licenses") { app.iduanju.ui.profile.LicensesScreen(onBack = { nav.popBackStack() }) }
                         composable("actorRank") { app.iduanju.ui.profile.ActorRankScreen(onBack = { nav.popBackStack() }) }
                         composable("actor/{id}?name={name}&avatar={avatar}&role={role}&intro={intro}",
                             arguments = listOf("name", "avatar", "role", "intro").map { navArgument(it) { defaultValue = "" } }) { entry ->

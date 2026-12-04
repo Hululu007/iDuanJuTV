@@ -46,7 +46,7 @@
 |---|---|
 | applicationId / namespace | `app.iduanju` |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
-| versionCode / versionName | 1653 / `1.6.53-android` |
+| versionCode / versionName | 1654 / `1.6.54-android` |
 | Java / Kotlin JVM target | app 17；core 用 `jvmToolchain(21)` |
 
 ### 两种 flavor（同一 source set 二选一）

@@ -28,8 +28,8 @@ class TvSubscriptionContractTest {
 
     @Test
     fun tvBuildAdvertisesVersionAbove1_6_51() {
-        assertTrue("订阅要求 1.6.51+，TV 版本必须更高", gradle.contains("versionCode = 1653"))
-        assertTrue(gradle.contains("versionName = \"1.6.53-android\""))
+        assertTrue("订阅要求 1.6.51+，TV 版本必须更高", gradle.contains("versionCode = 1654"))
+        assertTrue(gradle.contains("versionName = \"1.6.54-android\""))
     }
 
     @Test

@@ -34,7 +34,10 @@ import app.iduanju.ui.components.DS
  * the clock.
  */
 @Composable
-internal fun PlayerTimeBar(clock: PlaybackClock, thick: Boolean, preview: SeekPreviewState, modifier: Modifier = Modifier, onSeek: (Long) -> Unit) {
+internal fun PlayerTimeBar(
+    clock: PlaybackClock, thick: Boolean, preview: SeekPreviewState, modifier: Modifier = Modifier,
+    total: Boolean = false, onSeek: (Long) -> Unit,
+) {
     val style = remember(thick) {
         TextStyle(color = Color.White.copy(0.86f), fontSize = if (thick) 13.sp else 12.sp, fontWeight = FontWeight.Medium,
             fontFeatureSettings = "tnum", shadow = Shadow(Color.Black.copy(0.6f), blurRadius = 4f))
@@ -44,7 +47,7 @@ internal fun PlayerTimeBar(clock: PlaybackClock, thick: Boolean, preview: SeekPr
         Spacer(Modifier.width(10.dp))
         ScrubTrack(clock, thick, preview, Modifier.weight(1f), onSeek)
         Spacer(Modifier.width(10.dp))
-        RemainingText(style, clock)
+        if (total) TotalText(style, clock) else RemainingText(style, clock)
     }
 }
 
@@ -58,6 +61,13 @@ private fun ClockText(style: TextStyle, seconds: () -> Long) {
 private fun RemainingText(style: TextStyle, clock: PlaybackClock) {
     val s by remember { derivedStateOf { if (clock.dur > 0) (clock.dur - clock.pos).coerceAtLeast(0L) / 1000 else 0L } }
     Text("−" + fmtClock(s * 1000), style = style)
+}
+
+/** TV 控制条（对齐 FongMi）：右侧显示总时长，而不是剩余时间。 */
+@Composable
+private fun TotalText(style: TextStyle, clock: PlaybackClock) {
+    val s by remember { derivedStateOf { if (clock.dur > 0) clock.dur / 1000 else 0L } }
+    Text(fmtClock(s * 1000), style = style)
 }
 
 /** spec `.ptrack`: 4 dp track, buffered white 30 %, 14 dp round knob; grows while dragging. Tap / drag to seek. */

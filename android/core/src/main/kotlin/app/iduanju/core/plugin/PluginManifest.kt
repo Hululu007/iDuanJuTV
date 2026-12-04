@@ -107,7 +107,7 @@ data class PluginManifest(
         /** Fallback used only until the app sets [appVersionOverride] from its own versionName. */
         const val APP_VERSION = "1.5.2"
 
-        /** Real running app version (`1.6.53` etc.), published by [app.iduanju.IdjApp] at startup. */
+/** Real running app version (`1.6.54` etc.), published by [app.iduanju.IdjApp] at startup. */
         @Volatile
         var appVersionOverride: String? = null
 

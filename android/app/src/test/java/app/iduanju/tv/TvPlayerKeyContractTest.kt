@@ -19,7 +19,8 @@ class TvPlayerKeyContractTest {
     @Test
     fun ordering_keyDownGateBeforeLockedBeforeKeys() {
         val keyDown = indexOf("if (e.type != KeyEventType.KeyDown) return false")
-        val locked = indexOf("if (ui.locked) return false")
+        // 锁屏门禁现在是块级处理（菜单键解锁 + 其余让给解锁按钮），仍必须在具体键分发之前。
+        val locked = indexOf("if (ui.locked) {")
         val whenStart = indexOf("when (nativeCode)")
         assertTrue("KeyDown 门禁必须最先", keyDown < locked && locked < whenStart)
     }

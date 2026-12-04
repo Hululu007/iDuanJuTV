@@ -74,11 +74,24 @@ class TvBackupContractTest {
     @Test
     fun profileExposesBackupActions() {
         assertTrue(profile.contains("GroupItem(\"数据备份与迁移\")"))
-        assertTrue(profile.contains("从手机导入（局域网）"))
-        assertTrue(profile.contains("导出到手机（局域网）"))
-        assertTrue(profile.contains("导出到文件（.idjbackup）"))
+        // 1.6.54：对齐手机版三行——WebDAV 多端同步 / 导出完整备份 / 从备份文件恢复；
+        // 局域网导入导出不再是主入口（文件与 LocalServer 实现保留，供回归使用）。
+        assertTrue(profile.contains("WebDAV 多端同步"))
+        val webdavScreen = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/WebDAVSyncScreen.kt")
+        assertTrue(webdavScreen.contains("SettingsPage(\"WebDAV 多端同步\""))
+        assertTrue(webdavScreen.contains("sync.syncNow()"))
+        assertTrue(webdavScreen.contains("sync.pushOnly()"))
+        assertTrue(webdavScreen.contains("sync.pullOnly()"))
+        assertTrue(webdavScreen.contains("sync.testConnection()"))
+        val webdav = TvRepo.read("android/app/src/main/java/app/iduanju/data/WebDAVSync.kt")
+        assertTrue(webdav.contains("const val SYNC_FILE_NAME = \"sync.idjbackup\""))
+        assertTrue(webdav.contains("AppBackup.restore(ctx, remote.body)"))
+        assertTrue(webdav.contains("If-Match"))
+        val app = TvRepo.read("android/app/src/main/java/app/iduanju/IdjApp.kt")
+        assertTrue("未配置时不得拉起 WebDAV 自动同步", app.contains("WebDAVSync.autoEnabled(this)"))
+        assertTrue(app.contains("scheduleWebDavAutoSync()"))
+        assertTrue(profile.contains("导出完整备份（.idjbackup）"))
         assertTrue(profile.contains("从备份文件恢复"))
-        assertTrue(profile.contains("BackupTransferDialog(mode"))
         assertTrue(profile.contains("ActivityResultContracts.CreateDocument"))
         assertTrue(profile.contains("ActivityResultContracts.OpenDocument"))
     }

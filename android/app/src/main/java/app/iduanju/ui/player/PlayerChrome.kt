@@ -175,6 +175,11 @@ internal fun BottomConsole(
     alpha: () -> Float, canToggleOrientation: Boolean, onOrientation: () -> Unit, modifier: Modifier = Modifier,
     tvMenuFocus: FocusRequester? = null,
 ) {
+    // TV（FongMi 风格）：细进度条 + 纯文字操作行，不使用玻璃卡片与图标 chip。
+    if (LocalTvMode.current) {
+        TvConsole(session, ui, dims, enabled, seekPreview, alpha, tvMenuFocus, modifier)
+        return
+    }
     val d = session.detail
     Column(modifier.navigationBarsPadding().padding(horizontal = dims.pad).padding(bottom = if (dims.wide) 16.dp else 6.dp)
         .then(if (dims.wide) Modifier.widthIn(max = 860.dp) else Modifier).fillMaxWidth().graphicsLayer { this.alpha = alpha() }) {

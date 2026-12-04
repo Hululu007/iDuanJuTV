@@ -37,6 +37,10 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     val pluginAccounts: app.iduanju.plugin.PluginAccountManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.plugin.PluginAccountManager(this)
     }
+    /** WebDAV 多端同步（与手机版同协议）；首次使用才创建，未配置时不会初始化。 */
+    val webdav: app.iduanju.data.WebDAVSync by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.data.WebDAVSync(this)
+    }
     /**
      * TV 启动优化（硬规定：手机/平板行为不变）：频道(tg)/漫画(manga)/黄果 不是首帧依赖
      * （TV 已去掉阅读与频道页签），改为懒加载；手机/平板在 onCreate 里按旧顺序强制初始化。
@@ -96,7 +100,27 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             // Preserve phone/tablet eager startup behavior for these services.
             hongguo; hgWebAccount; updater
             tvStartupState = TvStartupState.Ready
+            scheduleWebDavAutoSync()
         }
+    }
+
+    /**
+     * 启动后延迟 20 秒再做一次 WebDAV 自动同步（与插件自动更新同一节奏）。
+     * 只读 prefs 判断是否启用，未配置时不创建 WebDAVSync，也不占启动带宽。
+     */
+    fun scheduleWebDavAutoSync() {
+        if (!app.iduanju.data.WebDAVSync.autoEnabled(this)) return
+        Thread({
+            try { Thread.sleep(20_000) } catch (_: InterruptedException) { return@Thread }
+            runCatching { kotlinx.coroutines.runBlocking { webdav.autoSyncIfNeeded() } }
+        }, "idj-webdav-autosync").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** 切到后台补一次同步；[app.iduanju.data.WebDAVSync.autoSyncIfNeeded] 内部有 90 秒节流与重入保护。 */
+    fun syncWebDavOnBackground() {
+        if (!app.iduanju.data.WebDAVSync.autoEnabled(this)) return
+        Thread({ runCatching { kotlinx.coroutines.runBlocking { webdav.autoSyncIfNeeded() } } },
+            "idj-webdav-background").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
 
     /** 仅 TV 使用：只在启动门禁中准备首页首帧依赖，逐项记录耗时。 */
@@ -118,6 +142,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         stage("cms") { cms = app.iduanju.data.CMSStore(this) }
         stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) }
         plugins.scheduleAutoUpdateOnStart()
+        scheduleWebDavAutoSync()
         app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
         app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
         // Keep construction behind lazy properties. Home/feed services initialize after the TV frame is usable.

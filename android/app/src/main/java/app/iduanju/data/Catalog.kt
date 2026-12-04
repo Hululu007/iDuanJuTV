@@ -77,6 +77,37 @@ object Catalog {
         return null
     }
 
+    /** 正在预取的 sid，避免遥控器在卡片间移动时对同一部剧重复发请求。 */
+    private val prefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** 预取并发上限：最多 2 个，避免和首屏请求 / 播放抢插件 QuickJS 与带宽。 */
+    private val prefetchSlots = java.util.concurrent.Semaphore(2, true)
+
+    /**
+     * 电视端「焦点停留即预热」：卡片获得焦点后延迟调用，把详情写进 [detailCache]，
+     * 用户按下确认时详情页直接命中缓存。失败静默（真正的加载仍由详情页自己做）。
+     */
+    suspend fun prefetch(sid: String) {
+        if (sid.isEmpty() || isLive(sid)) return
+        if (cachedDetail(sid) != null) return
+        if (!prefetchInFlight.add(sid)) return
+        if (!prefetchSlots.tryAcquire()) {
+            prefetchInFlight.remove(sid)
+            return
+        }
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            withContext(Dispatchers.IO) { detail(sid, web = false) }
+            android.util.Log.i("IDJ-Perf", "prefetch $sid in ${android.os.SystemClock.elapsedRealtime() - started}ms")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 预取是加分项，失败留给详情页重试。
+        } finally {
+            prefetchSlots.release()
+            prefetchInFlight.remove(sid)
+        }
+    }
+
     fun detail(sid: String, web: Boolean = true): HGSeriesDetail {
         cachedDetail(sid)?.let { cached ->
             if (!web || !isHongguo(sid) || cached.cast.isNotEmpty() || cached.tags.isNotEmpty()) return cached
@@ -105,8 +136,13 @@ object Catalog {
      * [detail] off the main thread. A TVBox lookup ends together with its caller: the site may have only one thread, and what
      * the user opens next must not wait for what was left.
      */
-    suspend fun load(sid: String): HGSeriesDetail =
-        if (TVBoxId.isTVBox(sid)) runInterruptible(Dispatchers.IO) { detail(sid, web = false) } else withContext(Dispatchers.IO) { detail(sid, web = false) }
+    suspend fun load(sid: String): HGSeriesDetail {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val out = if (TVBoxId.isTVBox(sid)) runInterruptible(Dispatchers.IO) { detail(sid, web = false) }
+        else withContext(Dispatchers.IO) { detail(sid, web = false) }
+        android.util.Log.i("IDJ-Perf", "Catalog.load($sid) ${android.os.SystemClock.elapsedRealtime() - started}ms eps=${out.episodes.size}")
+        return out
+    }
 
     /** Second-pass official web enrichment for Hongguo (cast / tags / rating), mirroring iOS Catalog.enriched. */
     fun enrich(sid: String, base: HGSeriesDetail): HGSeriesDetail? {

@@ -181,8 +181,16 @@ private val TV_DPAD_KEYS = setOf(
 private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
-    if (ui.locked) return false
     val nativeCode = (e.nativeKeyEvent as AndroidKeyEvent).keyCode
+    if (ui.locked) {
+        // 菜单键也作为解锁快捷键；其余按键交给解锁按钮的焦点点击。
+        if (nativeCode == AndroidKeyEvent.KEYCODE_MENU) {
+            ui.locked = false
+            ui.showChrome = true
+            return true
+        }
+        return false
+    }
     // When a TV control/panel owns focus, let Compose deliver every D-pad/OK event to that focused target.
     // The root fallback handles only keys while chrome is hidden or when no panel/drawer is active.
     val tvChildOwnsFocus = ui.showChrome || ui.panel != null || ui.channelDrawer
@@ -217,11 +225,10 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
                 ui.panel != null -> return false // 面板内部自己处理焦点与选中
                 ui.channelDrawer -> { ui.channelDrawer = false; return true }
                 session.centerSuppressed -> { session.centerSuppressed = false; ui.showChrome = true; return true }
-                else -> {
-                    session.togglePlay()
-                    ui.showChrome = true
-                    return true
-                }
+                // 对齐 FongMi：控制栏隐藏时 OK 只负责呼出控制栏并落焦首个控制项；
+                // 控制栏已显示时把 OK 交给当前聚焦的控件（播放/暂停在中央大按钮上）。
+                !ui.showChrome -> { ui.showChrome = true; ui.tvMenuPulse++; return true }
+                else -> return false
             }
         }
         AndroidKeyEvent.KEYCODE_MENU -> {
@@ -282,7 +289,11 @@ private fun PlayerStage(
             val locked by rememberUpdatedState(ui.locked)
             val danmakuOpen by rememberUpdatedState(ui.panel == PlayerPanel.Danmaku)
             ChromeScrims({ if (locked) 0f else fade.value }, { if (locked || danmakuOpen) 0f else fade.value }, dims)
-            if (!ui.locked) TopBar(session, ui, enhance, dims, label, chromeOn, padCapable, alpha, onBack, onPip)
+            if (!ui.locked) {
+                // TV：FongMi 顶栏（返回 · 标题 · 分辨率），其余平台保持原顶栏。
+                if (isTv) TvTopBar(session, dims, label, chromeOn, alpha, onBack)
+                else TopBar(session, ui, enhance, dims, label, chromeOn, padCapable, alpha, onBack, onPip)
+            }
             if (!ui.locked && ui.panel != PlayerPanel.Danmaku) BottomConsole(
                 session, ui, dims, label, chromeOn, seekPreview, backdrop, alpha,
                 // A tablet held in landscape has nothing to exit; only offer the toggle where it can act.
@@ -291,7 +302,18 @@ private fun PlayerStage(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 tvMenuFocus = if (isTv) menuControlFocus else null,
             )
+            // TV 右侧竖排图标（FongMi：ⓘ / 锁 / 弹幕 / 收藏）。
+            if (isTv && !ui.locked) TvSideRail(
+                session, ui, chromeOn,
+                Modifier.align(Alignment.CenterEnd).padding(end = 26.dp).graphicsLayer { this.alpha = fade.value },
+            )
         }
+        // 锁屏后只保留一个可聚焦的解锁入口，避免遥控在隐藏控件里找不到焦点。
+        val unlockFocus = remember { FocusRequester() }
+        LaunchedEffect(isTv, ui.locked) {
+            if (isTv && ui.locked) { delay(60); runCatching { unlockFocus.requestFocus() } }
+        }
+        if (isTv && ui.locked) TvLockedBadge(ui, unlockFocus, Modifier.align(Alignment.TopEnd))
         // Screen lock is a phone/tablet interaction; TV hides the lock control entirely.
         if (!LocalTvMode.current && (dims.wide || ui.locked) && ui.panel == null && present) Box(Modifier.align(Alignment.CenterStart).padding(start = dims.pad).graphicsLayer { this.alpha = fade.value }) {
             CircleBtn(if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (ui.locked) "解锁" else "锁屏", ui.showChrome, dims.button, dims.buttonIcon,
@@ -302,8 +324,8 @@ private fun PlayerStage(
             }
         }
         val ready = session.status.isEmpty() && session.error == null && session.firstFrame
-        if (session.live) {
-            CenterTransport(session, dims, ui.showChrome && ready && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
+        if (session.live || isTv) {
+            CenterTransport(session, dims, ui.showChrome && (ready || isTv) && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
                 backdrop, Modifier.align(Alignment.Center))
         }
         // Minimal 2 dp bottom edge progress while the HUD is hidden (no top title blocking portrait short dramas).
