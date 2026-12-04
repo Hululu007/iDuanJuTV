@@ -194,8 +194,8 @@ fun PluginLoginDialog(
                 if (supportsQr) {
                     GlassButton(
                         "刷新", tone = ButtonTone.Glass, size = ButtonSize.Small, enabled = !loading,
-                        modifier = Modifier
-                            .then(if (isTv) Modifier.focusRequester(refreshFocus).focusProperties { up = closeFocus; down = closeFocus } else Modifier),
+                        modifier = if (isTv) Modifier.focusRequester(refreshFocus) else Modifier,
+                        focusUp = closeFocus.takeIf { isTv }, focusDown = closeFocus.takeIf { isTv },
                     ) { generation++ }
                 }
                 if (webUrl != null && !isTv) {
@@ -203,7 +203,8 @@ fun PluginLoginDialog(
                 }
                 GlassButton(
                     "关闭", tone = ButtonTone.Glass, size = ButtonSize.Small,
-                    modifier = if (isTv) Modifier.focusRequester(closeFocus).focusProperties { up = refreshFocus; down = refreshFocus } else Modifier,
+                    modifier = if (isTv) Modifier.focusRequester(closeFocus) else Modifier,
+                    focusUp = refreshFocus.takeIf { isTv }, focusDown = refreshFocus.takeIf { isTv },
                     onClick = onDismiss,
                 )
             }

@@ -705,7 +705,7 @@ private fun HeroSideStack(board: String, picks: List<HGSeries>, pager: PagerStat
                         .testTag("home.hero.side.$i").pressClick(0.98f, label = s.title) { onFocus(i) }.padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(36.dp, 48.dp).clip(RoundedCornerShape(7.dp)).background(Color.White.copy(0.1f))) {
-                            AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
                         }
                         Spacer(Modifier.width(10.dp))
                         Text("${i + 1}", color = HeroGold, fontSize = 16.sp, fontWeight = FontWeight.Black,
@@ -774,7 +774,7 @@ fun HomePosterCard(s: HGSeries, onOpen: (String) -> Unit) {
         onOpen(s.seriesId)
     }) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(10.dp)).background(c.glass).border(0.6.dp, c.text.copy(0.12f), RoundedCornerShape(10.dp))) {
-            AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
             HomeFmt.progress(s)?.let { HomeBadge(it, Modifier.align(Alignment.BottomEnd).padding(5.dp)) }
         }
         Text(s.title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -814,7 +814,7 @@ private fun ContinueCard(p: WatchProgress, onOpen: (String) -> Unit, onPlay: (Wa
             .dsCard(18.dp).padding(start = 10.dp, end = 9.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(52.dp, 69.dp).clip(RoundedCornerShape(8.dp)).background(c.glass)) {
-                AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AdaptivePosterImage(p.cover, null, Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f)) {
                 Text(p.title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

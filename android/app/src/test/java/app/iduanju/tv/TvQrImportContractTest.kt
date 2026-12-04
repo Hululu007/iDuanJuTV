@@ -58,4 +58,44 @@ class TvQrImportContractTest {
     fun unknownPath_is404() {
         assertEquals(404, server.route(req("GET", "/other", mapOf("token" to token))).code)
     }
+
+    private fun body(rep: app.iduanju.core.tvbox.ProxyReply): String =
+        rep.body.readBytes().toString(Charsets.UTF_8)
+
+    @Test
+    fun pageWithoutPrefill_leavesFieldsEmpty() {
+        val html = body(server.route(req("GET", "/qr", mapOf("token" to token))))
+        assertTrue("未预填时 textarea 必须为空", html.contains("rows=\"6\" placeholder=\"或粘贴配置 JSON / M3U / TXT 频道列表\"></textarea>"))
+    }
+
+    @Test
+    fun pageWithPrefill_fillsBothFields() {
+        val html = body(server.route(req("GET", "/qr", mapOf("token" to token, "prefill" to "https://dav.jianguoyun.com/dav/|||iDuanJu"))))
+        assertTrue("预填内容必须进 textarea", html.contains(">https://dav.jianguoyun.com/dav/|||iDuanJu</textarea>"))
+        assertTrue("预填内容同时进地址框，便于直接推送", html.contains("value=\"https://dav.jianguoyun.com/dav/|||iDuanJu\""))
+    }
+
+    @Test
+    fun pagePrefill_isHtmlEscaped() {
+        val html = body(server.route(req("GET", "/qr", mapOf("token" to token, "prefill" to "\"><script>alert(1)</script>"))))
+        assertTrue("预填不得闭合属性", !html.contains("value=\"\"><script>"))
+        assertTrue("预填必须转义", html.contains("&quot;&gt;&lt;script&gt;"))
+    }
+
+    @Test
+    fun customTitleHintAndPlaceholder_usedInPage() {
+        val s = QrImportServer(token = token, title = "WebDAV 配置", hint = "按「服务器地址|账号|密码|远程目录」填写", textPlaceholder = "服务器地址|账号|密码|远程目录", rows = 4)
+        val html = body(s.route(req("GET", "/qr", mapOf("token" to token))))
+        assertTrue(html.contains("WebDAV 配置"))
+        assertTrue(html.contains("服务器地址|账号|密码|远程目录"))
+        assertTrue(html.contains("rows=\"4\""))
+        assertTrue(html.contains("按「服务器地址|账号|密码|远程目录」填写"))
+    }
+
+    @Test
+    fun webdavPipePayload_enqueuedVerbatim() {
+        // 手机页把预填内容原样提交，电视端按 | 切分；这里确认服务端不加工内容。
+        server.route(req("POST", "/qr/push", mapOf("token" to token, "text" to "https://dav.jianguoyun.com/dav/|me@example.com|app-pass|iDuanJu")))
+        assertEquals("https://dav.jianguoyun.com/dav/|me@example.com|app-pass|iDuanJu", server.pushes.tryReceive().getOrNull())
+    }
 }

@@ -47,7 +47,7 @@ class TvUiRefreshAndDetailPerfContractTest {
         assertTrue(prefetch.contains("delayMs: Long = 250L"))
         assertTrue(prefetch.contains("if (!LocalTvMode.current) return this"))
         assertTrue(catalog.contains("suspend fun prefetch(sid: String)"))
-        assertTrue(catalog.contains("prefetchSlots = java.util.concurrent.Semaphore(2, true)"))
+        assertTrue(catalog.contains("java.util.concurrent.Semaphore"))
         assertTrue(catalog.contains("prefetchInFlight.add(sid)"))
         assertTrue("预取失败必须静默", catalog.contains("catch (_: Exception)"))
     }

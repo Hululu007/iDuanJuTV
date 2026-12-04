@@ -42,6 +42,7 @@ private fun isAutoRotateEnabled(ctx: Context): Boolean =
 private fun requestOrientation(activity: Activity?, locked: Boolean, manual: Boolean?) {
     // TV 没有加速度计：保持 SCREEN_ORIENTATION_USER（系统固定横屏）即可，请求别的方向在电视上无效。
     if (activity?.resources?.configuration?.uiMode?.and(android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) return
+    // 手机 / 平板的自动旋转监听只服务于触摸设备；TV 不创建。
     activity?.requestedOrientation = when {
         locked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
         manual == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -62,9 +63,11 @@ private var windowOwner: Any? = null
 @Composable
 internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, activity: Activity?, ctx: Context, landscape: Boolean) {
     LaunchedEffect(ui.locked, ui.manualLandscape, activity) { requestOrientation(activity, ui.locked, ui.manualLandscape) }
+    // TV：不注册 OrientationEventListener，也不启用任何方向传感器；只有触摸设备才需要“转回去跟随系统”。
+    val isTv = LocalTvMode.current
     DisposableEffect(activity) {
         val me = Any().also { windowOwner = it }
-        val listener = object : OrientationEventListener(ctx) {
+        val listener = if (isTv) null else object : OrientationEventListener(ctx) {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN || ui.locked) return
                 val target = ui.manualLandscape ?: return
@@ -77,9 +80,9 @@ internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: 
                 }
             }
         }
-        if (listener.canDetectOrientation()) listener.enable()
+        if (listener != null && listener.canDetectOrientation()) listener.enable()
         onDispose {
-            listener.disable()
+            listener?.disable()
             if (windowOwner !== me) return@onDispose
             windowOwner = null
             keepScreenOn(activity, false)
@@ -91,13 +94,12 @@ internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: 
             }
         }
     }
-    val isTv = LocalTvMode.current
-    BackHandler(enabled = isTv && !ui.locked && ui.panel == null && !ui.channelDrawer && ui.showChrome) {
-        ui.showChrome = false
+    // TV 返回键：面板 → 直播频道抽屉 → 控制栏 → 退出播放；与 WebHTV 一致，不用手机式“先隐藏控制栏”的单步处理。
+    if (!isTv) {
+        BackHandler(enabled = !ui.locked && landscape && ui.manualLandscape == true) { setLandscape(activity, ui, false) }
+        BackHandler(enabled = ui.panel != null) { ui.panel = null }
+        BackHandler(enabled = ui.channelDrawer) { ui.channelDrawer = false }
     }
-    BackHandler(enabled = !ui.locked && landscape && ui.manualLandscape == true) { setLandscape(activity, ui, false) }
-    BackHandler(enabled = ui.panel != null) { ui.panel = null }
-    BackHandler(enabled = ui.channelDrawer) { ui.channelDrawer = false }
     val hideBars = landscape || (!ui.showChrome && ui.panel == null)
     LaunchedEffect(hideBars) {
         val w = activity?.window ?: return@LaunchedEffect

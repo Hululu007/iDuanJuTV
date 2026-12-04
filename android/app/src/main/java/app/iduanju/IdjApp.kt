@@ -55,13 +55,28 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         private set
 
     /** Covers: 黄果 CDNs obfuscate images (AES / XOR) — decoded in an OkHttp interceptor; TVBox covers carry request headers. */
-    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
+    override fun newImageLoader(): coil.ImageLoader {
+        val perf = app.iduanju.performance.DevicePerformanceProfile.current(this)
+        return coil.ImageLoader.Builder(this)
         .okHttpClient {
             okhttp3.OkHttpClient.Builder().addInterceptor(app.iduanju.huangguo.CoverDecryptInterceptor)
                 .dns(app.iduanju.tvbox.TVBoxPictureGuard).addNetworkInterceptor(app.iduanju.tvbox.TVBoxPictureGuard).build()
         }
         .components { add(app.iduanju.tvbox.TVBoxPictureInterceptor); add(app.iduanju.plugin.PluginImageFetcher.Factory()) }
-        .crossfade(true).build()
+        .memoryCache {
+            coil.memory.MemoryCache.Builder(this)
+                .maxSizeBytes(perf.imageMemoryCacheMb * 1024 * 1024)
+                .build()
+        }
+        .diskCache {
+            coil.disk.DiskCache.Builder()
+                .directory(cacheDir.resolve("image_cache"))
+                .maxSizeBytes(perf.imageDiskCacheMb * 1024 * 1024)
+                .build()
+        }
+        .crossfade(perf.animationsEnabled)
+        .build()
+    }
 
     enum class TvStartupState { Loading, Ready, Timeout, Failed }
 
@@ -78,6 +93,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        val perf = app.iduanju.performance.DevicePerformanceProfile.initialize(this)
+        android.util.Log.i("IDJ-Perf", "device tier=${perf.tier} api=${perf.androidApi} totalRam=${perf.totalRamBytes / 1024 / 1024}MB memoryClass=${perf.memoryClassMb}MB lowRam=${perf.lowRamDevice}")
         // 订阅 / 插件的 minAppVersion 校验必须拿到真实版本号，而不是 core 里的兜底常量。
         app.iduanju.core.plugin.PluginManifest.appVersionOverride = BuildConfig.VERSION_NAME.removeSuffix("-android")
         val tv = app.iduanju.ui.components.isTelevision(this)
@@ -189,6 +206,23 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
 
     fun retryTvInitialization() {
         if (app.iduanju.ui.components.isTelevision(this)) startTvInitialization()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            app.iduanju.ui.components.LoadingGate.clear()
+            // Coil 的磁盘缓存保留；只释放可重建的 Bitmap 内存。
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+            app.iduanju.ui.player.PlayerSession.onMemoryPressure(level)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        app.iduanju.ui.components.LoadingGate.clear()
+        app.iduanju.ui.player.PlayerSession.onMemoryPressure(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
     }
 
     companion object {

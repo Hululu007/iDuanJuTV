@@ -1,6 +1,8 @@
 package app.iduanju.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -177,15 +179,22 @@ internal fun TvConsole(
         if (session.live) {
             if (!session.channelList) LiveProgramLine(session, Modifier.fillMaxWidth().padding(bottom = 6.dp))
         } else {
-            PlayerTimeBar(session.clock, true, seekPreview, Modifier.fillMaxWidth(), total = true) {
-                if (enabled) { session.seekTo(it); ui.showChrome = true }
-            }
-            Spacer(Modifier.height(4.dp))
+            // WebHTV 的布局是“操作条在上、进度条在下”。
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (session.channelList) TvReplayRow(session, ui, dims, enabled, tvMenuFocus)
             else if (session.live) TvLiveRow(session, ui, dims, enabled, tvMenuFocus)
             else TvVodRow(session, ui, enabled, tvMenuFocus)
+        }
+        if (!session.live) {
+            Spacer(Modifier.height(4.dp))
+            PlayerTimeBar(session.clock, true, seekPreview, Modifier.fillMaxWidth(), total = true) {
+                if (enabled) { session.seekTo(it); ui.showChrome = true }
+            }
         }
     }
 }
@@ -194,20 +203,40 @@ internal fun TvConsole(
 private fun RowScope.TvVodRow(session: PlayerSession, ui: PlayerUi, enabled: Boolean, first: FocusRequester?) {
     val dm = session.danmakuCapable
     val showIntro by remember(session) { derivedStateOf { session.clock.pos < 15_000 && session.clock.dur > 45_000 } }
-    TvTextChip(if (session.queued) "章节" else "选集", ui.panel == PlayerPanel.Episodes, enabled, first) { ui.toggle(PlayerPanel.Episodes) }
+    // 顺序对齐 WebHTV view_control_vod_action.xml；仅保留本项目有真实动作的项目。
+    // 下一集 · 上一集 · 选集 · 重置 · 换源 · 播放器 · 播放参数 · 倍速 · 画面 · 音轨字幕 · 弹幕 · 片头
+    val hasPrev = if (session.queued) false else session.hasPrev
+    val hasNext = if (session.queued) false else session.hasNext
+    TvTextChip("下一集", ui.panel == PlayerPanel.Episodes, enabled && hasNext, first) { session.next() }
+    TvTextChip("上一集", ui.panel == PlayerPanel.Episodes, enabled && hasPrev) { session.prev() }
+    TvTextChip("选集", ui.panel == PlayerPanel.Episodes, enabled) { ui.toggle(PlayerPanel.Episodes) }
+    TvTextChip("重置", false, enabled) { session.retry() }
     if (session.multiLine) {
         val line = session.line?.name?.ifBlank { null } ?: "线路 ${session.currentLineIndex + 1}"
         TvTextChip(line, ui.panel == PlayerPanel.Quality, enabled) { ui.toggle(PlayerPanel.Quality) }
     }
+    // WebHTV 的“播放器”在本项目对应播放器设置面板；硬解切换尚无独立运行时能力，故不伪造动作。
+    TvTextChip("播放器", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("播放参数", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
     TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
     TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
+    // WebHTV 有“定时 / 循环”，本项目已有真实定时能力，循环能力未实现不伪造。
+    TvTextChip(if (session.sleepMode == 0) "定时 关" else if (session.sleepMode < 0) "定时 本集完" else "定时 ${session.sleepMode}分", session.sleepMode != 0, enabled) {
+        session.setSleep(
+            when (session.sleepMode) {
+                0 -> 30
+                30 -> 60
+                60 -> -1
+                else -> 0
+            }
+        )
+    }
     if (dm) TvTextChip("弹幕 ${if (ui.danmaku) "开" else "关"}", ui.danmaku, enabled) {
         ui.applyDanmaku(!ui.danmaku)
         session.hint = if (ui.danmaku) "弹幕：开启" else "弹幕：关闭"
     }
     if (showIntro) TvTextChip("跳过片头", false, enabled) { session.seekTo(15_000) }
-    TvTextChip("更多设置", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
 }
 
 @Composable
@@ -217,20 +246,27 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     val lineValue = if (n > 1 && i >= 0) "${i + 1}/$n" else null
     val meta = remember(session.episode?.media) { session.episode?.let { ChannelMeta.of(it) } }
     val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
-    TvTextChip("频道", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled, first) { openChannels() }
+    // WebHTV view_control_live_action.xml：配置 · 直播源 · 播放 · 播放器 · 播放参数 · 倍速 · 画面 · 线路 · 音轨字幕 · 换源
+    TvTextChip("配置", ui.panel == PlayerPanel.More, enabled, first) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
+    TvTextChip(if (session.playing) "暂停" else "播放", false, enabled) { session.togglePlay(); ui.showChrome = true }
     if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
+    TvTextChip("播放器", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("播放参数", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
+    TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
     TvTextChip(lineValue?.let { "线路 $it" } ?: "线路", ui.panel == PlayerPanel.Quality, enabled && n > 0) {
         if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry()
     }
     TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
-    TvTextChip("更多设置", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("换源", false, enabled) { session.switchSource() }
 }
 
 @Composable
 private fun RowScope.TvReplayRow(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, first: FocusRequester?) {
     val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
-    TvTextChip("返回直播", true, enabled, first) { session.backToLive() }
+    TvTextChip("配置", ui.panel == PlayerPanel.More, enabled, first) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("返回直播", true, enabled) { session.backToLive() }
     TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
     TvTextChip("频道", ui.channelDrawer, enabled) { openChannels() }
     TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }

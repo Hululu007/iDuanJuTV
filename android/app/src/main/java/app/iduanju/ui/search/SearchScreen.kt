@@ -658,7 +658,7 @@ private fun SearchSuggestionsList(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(Modifier.size(42.dp, 56.dp).clip(RoundedCornerShape(6.dp)).background(c.glass)) {
-                        AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(s.title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -719,7 +719,7 @@ private fun TopRankCard(s: HGSeries, rank: Int, onOpen: (String) -> Unit) {
             .background(IdjThemeColors.glass),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
         val scrim = remember(rank) { rankGradient(rank).let { g -> Brush.verticalGradient(0.35f to Color.Transparent, 0.62f to g[0], 1f to g[1]) } }
         Box(Modifier.fillMaxSize().background(scrim))
         Column(
@@ -749,7 +749,7 @@ private fun CompactRankRow(s: HGSeries, rank: Int, onOpen: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(46.dp, 62.dp).clip(RoundedCornerShape(6.dp)).background(c.glass)) {
-            AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
             Text(
                 "$rank",
                 color = Color.White,

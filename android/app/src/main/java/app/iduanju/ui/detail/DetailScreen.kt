@@ -139,17 +139,19 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     val isTvDetail = LocalTvMode.current
     val episodeFocus = remember(seriesId) { FocusRequester() }
     val episodeIntoView = remember(seriesId) { BringIntoViewRequester() }
+    // TV：播放按钮作为首个焦点目标，目标集通过 bringIntoView 预先滚到视口；历史集优先。
+    val playFocus = remember(seriesId) { FocusRequester() }
     var episodeFocusClaimed by remember(seriesId) { mutableStateOf(false) }
     val focusEpisodeIndex = resume?.episodeIndex?.takeIf { it in eps.indices } ?: eps.indices.firstOrNull()
     LaunchedEffect(isTvDetail, d?.seriesId, eps.size, picker.group, focusEpisodeIndex) {
         if (!isTvDetail || episodeFocusClaimed || eps.isEmpty() || d == null) return@LaunchedEffect
-        // 等选集分组与网格完成布局后再抢焦点，避免请求落在尚未组合的格子上。
+        // 等标题、海报、选集分组完成布局后再请求焦点，避免目标尚未组合。
         repeat(2) { withFrameNanos { } }
-        // 目标格可能在首屏之外（历史集 / 后面的分组），先把它滚进视口再请求焦点。
+        // 历史集 / 后面的分组先滚进视口，再落到播放按钮；遥控下第一下就能直接播放。
         runCatching { episodeIntoView.bringIntoView() }
-        var claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
+        var claimed = runCatching { playFocus.requestFocus() }.isSuccess
         if (!claimed) {
-            // 首次请求可能撞上 AnimatedContent 的首帧，再等一帧重试一次。
+            // 首次请求可能撞上 AnimatedContent 首帧，再等一帧重试。
             withFrameNanos { }
             claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
         }
@@ -319,7 +321,7 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                 ) {
                     val dd = d
                     if (LocalTvMode.current && dd != null) {
-                        TvDetailHero(dd, playTitle, eps.isNotEmpty()) { play(seriesId, startEp) }
+                        TvDetailHero(dd, playTitle, eps.isNotEmpty(), if (isTvDetail) playFocus else null) { play(seriesId, startEp) }
                     } else DetailHero(
                         d = d,
                         sid = seriesId,
@@ -367,7 +369,9 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
 }
 
 @Composable
-private fun TvDetailHero(d: HGSeriesDetail, playTitle: String, playable: Boolean, onPlay: () -> Unit) {
+private fun TvDetailHero(
+    d: HGSeriesDetail, playTitle: String, playable: Boolean, playFocus: FocusRequester? = null, onPlay: () -> Unit,
+) {
     val c = IdjThemeColors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 300.dp).padding(horizontal = 28.dp, vertical = 18.dp),
@@ -382,7 +386,11 @@ private fun TvDetailHero(d: HGSeriesDetail, playTitle: String, playable: Boolean
             Text(d.title, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(episodeCountText(d).takeIf { it.isNotEmpty() }, d.author.ifEmpty { null }).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, color = c.secondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PillButton(playTitle, Modifier.widthIn(min = 220.dp).heightIn(min = 56.dp), icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = playable, height = 56.dp, onClick = onPlay)
+            PillButton(
+                playTitle,
+                Modifier.widthIn(min = 220.dp).heightIn(min = 56.dp).then(if (playFocus != null) Modifier.focusRequester(playFocus) else Modifier),
+                icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = playable, height = 56.dp, onClick = onPlay,
+            )
         }
     }
 }
@@ -542,7 +550,7 @@ private fun TabletPortraitHero(
                                     .clip(CircleShape)
                                     .background(c.glass)
                                     .border(0.6.dp, c.hairline, CircleShape)
-                                    .clickable(enabled = p.id.isNotBlank() || p.name.isNotBlank()) {
+                                    .pressClick(enabled = p.id.isNotBlank() || p.name.isNotBlank(), label = p.name) {
                                         if (p.id.isNotBlank()) {
                                             go(
                                                 "actor/${android.net.Uri.encode(p.id)}" +
@@ -589,7 +597,7 @@ private fun TabletPortraitHero(
                                         .clip(CircleShape)
                                         .background(c.glass)
                                         .border(0.6.dp, c.hairline, CircleShape)
-                                        .clickable { go("actorSearch/${android.net.Uri.encode(actorName)}") }
+                                        .pressClick(label = actorName) { go("actorSearch/${android.net.Uri.encode(actorName)}") }
                                         .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -683,7 +691,7 @@ private fun DetailBody(
                             .clip(CircleShape)
                             .background(c.glass)
                             .border(0.6.dp, c.hairline, CircleShape)
-                            .clickable { go("actorSearch/${android.net.Uri.encode(actorName)}") }
+                            .pressClick(label = actorName) { go("actorSearch/${android.net.Uri.encode(actorName)}") }
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -822,7 +830,7 @@ private fun CastShelf(cast: List<app.iduanju.core.hongguo.HGCelebrity>, inset: D
                 Modifier
                     .width(64.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = p.id.isNotBlank() || p.name.isNotBlank()) {
+                    .pressClick(enabled = p.id.isNotBlank() || p.name.isNotBlank(), label = p.name) {
                         if (p.id.isNotBlank()) {
                             go(
                                 "actor/${android.net.Uri.encode(p.id)}" +
@@ -887,7 +895,7 @@ private fun Intro(
     var open by remember { mutableStateOf(false) }
     var clamped by remember { mutableStateOf(false) }
     Box(Modifier.padding(horizontal = horizontalPadding).padding(top = topPadding).fillMaxWidth().animateContentSize(DS.panel())
-        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, enabled = clamped || open) { open = !open }) {
+        .pressClick(enabled = clamped || open, label = if (open) "收起简介" else "展开简介") { open = !open }) {
         Text(text, color = c.secondary, fontSize = 14.sp, lineHeight = 22.sp, maxLines = if (open) Int.MAX_VALUE else collapsedLines, overflow = TextOverflow.Clip,
             onTextLayout = { if (!open) clamped = it.hasVisualOverflow })
         if (clamped && !open) Text("展开", Modifier.align(Alignment.BottomEnd).background(Brush.horizontalGradient(0f to c.bg.copy(0f), 0.42f to c.bg)).padding(start = 36.dp),

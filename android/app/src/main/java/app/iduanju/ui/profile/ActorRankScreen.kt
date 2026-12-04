@@ -180,9 +180,8 @@ private fun PodiumCell(a: HGRankedActor, place: Int, modifier: Modifier, open: (
     val shape = RoundedCornerShape(16.dp)
     val glass = IdjThemeColors.glass
     val fill = remember(tint, glass) { Brush.verticalGradient(listOf(tint.copy(alpha = .22f), glass)) }
-    val src = remember { MutableInteractionSource() }
-    Column(modifier.pressScale(src).clip(shape).background(fill)
-        .border(1.dp, tint.copy(alpha = .35f), shape).clickable(src, null, onClickLabel = "第${place}名，${a.name}", role = Role.Button) { open(a) }
+    Column(modifier.clip(shape).background(fill)
+        .border(1.dp, tint.copy(alpha = .35f), shape).pressClick(label = "第${place}名，${a.name}") { open(a) }
         .padding(vertical = 12.dp, horizontal = 4.dp).padding(top = if (place == 1) 0.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(contentAlignment = Alignment.TopCenter) {

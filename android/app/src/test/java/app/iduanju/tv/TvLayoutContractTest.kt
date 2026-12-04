@@ -127,9 +127,12 @@ class TvLayoutContractTest {
     @Test
     fun tvDetailShowsCompactPosterAndPrimaryPlayInHero() {
         val detail = TvRepo.read("android/app/src/main/java/app/iduanju/ui/detail/DetailScreen.kt")
-        val hero = TvRepo.methodBody(detail, "private fun TvDetailHero(")
-        assertTrue(hero.contains("Modifier.width(210.dp).heightIn(max = 300.dp).aspectRatio(0.72f)"))
-        assertTrue(hero.contains("PillButton(playTitle"))
+        val heroStart = detail.indexOf("private fun TvDetailHero(")
+        val hero = detail.substring(heroStart, detail.indexOf("private fun DetailHero(", heroStart))
+        assertTrue(hero.contains("Modifier.width(210.dp)"))
+        assertTrue(detail.contains("val playFocus = remember(seriesId) { FocusRequester() }"))
+        assertTrue("TV 详情首焦点落在播放按钮", hero.contains("focusRequester(playFocus)"))
+        assertTrue(detail.contains("playFocus.requestFocus()"))
         assertTrue(detail.contains("if (LocalTvMode.current && dd != null)"))
         assertTrue(detail.contains("AnimatedVisibility(!LocalTvMode.current && !isTabletLayout"))
     }

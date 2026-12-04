@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -186,10 +188,31 @@ fun DSPage(cool: Boolean = false, glow: Boolean = true, modifier: Modifier = Mod
 fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(IdjThemeColors.hairline))
 
 /** One activation target for TV: the focused node handles D-pad OK directly; touch devices keep clickable semantics. */
-fun Modifier.tvRemoteClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+fun Modifier.tvRemoteClick(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
+    focusLeft: FocusRequester? = null,
+    focusRight: FocusRequester? = null,
+    focusable: Boolean = true,
+): Modifier = composed {
     val tv = LocalTvMode.current
+    val hasRules = focusUp != null || focusDown != null || focusLeft != null || focusRight != null
     if (!tv) return@composed clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    focusable(enabled = enabled)
+    // 低端盒子主线程偶发卡顿时，同一次确认键可能连发；方向键仍由焦点系统原样处理。
+    var lastConfirmAt by remember { mutableLongStateOf(0L) }
+    if (!focusable) return@composed clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    // 方向规则写在 focusable 之前，Compose 会把它绑到这个 focusable 创建出的焦点节点上
+    // （focusProperties 向下层搜索焦点节点；写在 focusable 之后就落空）。
+    this
+        .then(if (hasRules) Modifier.focusProperties {
+            focusUp?.let { up = it }
+            focusDown?.let { down = it }
+            focusLeft?.let { left = it }
+            focusRight?.let { right = it }
+        } else Modifier)
+        .focusable(enabled = enabled)
         .onKeyEvent { event ->
             if (enabled && event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
                 event.nativeKeyEvent.repeatCount == 0 && event.nativeKeyEvent.keyCode in setOf(
@@ -198,7 +221,11 @@ fun Modifier.tvRemoteClick(enabled: Boolean = true, onClick: () -> Unit): Modifi
                     android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
                     android.view.KeyEvent.KEYCODE_BUTTON_A,
                 )) {
-                onClick()
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastConfirmAt >= 280L) {
+                    lastConfirmAt = now
+                    onClick()
+                }
                 true
             } else false
         }
@@ -238,11 +265,19 @@ fun Modifier.pressWash(source: InteractionSource): Modifier {
 
 /** Tappable card row (button role, [pressWash]). */
 @Composable
-fun Modifier.rowClick(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+fun Modifier.rowClick(
+    enabled: Boolean = true,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
+    focusLeft: FocusRequester? = null,
+    focusRight: FocusRequester? = null,
+    onClick: () -> Unit,
+): Modifier {
     val src = remember { MutableInteractionSource() }
+    // TV：方向规则必须写在 focusable 内部才生效（见 [tvRemoteClick] 的 onPlacedFocus）。
     return this.tvFocusHighlight(enabled = enabled)
         .pressWash(src)
-        .tvRemoteClick(enabled = enabled, onClick = onClick)
+        .tvRemoteClick(enabled = enabled, onClick = onClick, focusUp = focusUp, focusDown = focusDown, focusLeft = focusLeft, focusRight = focusRight)
 }
 
 // MARK: level 1 — underline tabs (`.ttabs`)
@@ -412,9 +447,9 @@ fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: 
 
 /** `.capbtn`: 36 dp capsule. */
 @Composable
-fun CapsuleButton(title: String, icon: ImageVector? = null, trailing: ImageVector? = null, onClick: () -> Unit) {
+fun CapsuleButton(title: String, icon: ImageVector? = null, trailing: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = IdjThemeColors
-    Row(Modifier.height(36.dp).clip(CircleShape).background(c.glass).border(1.dp, c.hairline, CircleShape).pressClick(label = title, onClick = onClick)
+    Row(modifier.height(36.dp).clip(CircleShape).background(c.glass).border(1.dp, c.hairline, CircleShape).pressClick(label = title, onClick = onClick)
         .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = c.secondary)
         Text(title, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
@@ -563,7 +598,9 @@ fun RankNumeral(rank: Int, size: Int = 20, modifier: Modifier = Modifier) {
 fun PosterArt(url: String, modifier: Modifier = Modifier, corner: Dp = 12.dp, rank: Int? = null, badge: String? = null) {
     val c = IdjThemeColors
     Box(modifier.clip(RoundedCornerShape(corner)).background(c.glass)) {
-        AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        // TV 海报按设备档位采样并复用同一 ImageLoader 缓存；手机 / 平板保持原请求。
+        if (LocalTvMode.current) AdaptivePosterImage(url, null, Modifier.fillMaxSize())
+        else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.46f to Color.Transparent, 1f to Color.Black.copy(0.62f))))
         if (rank != null) {
             val medal = when (rank) { 1 -> Color(0xFFFFC740); 2 -> Color(0xFFAEBBD6); 3 -> Color(0xFFDB8C52); else -> Color.Black }

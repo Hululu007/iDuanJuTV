@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Android release tag (for example v1.6.54-android)
+        description: Android release tag (for example v1.6.55-android)
         required: true
         type: string
 
@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" == "v1.6.54-android" ]]
+          [[ "$RELEASE_TAG" == "v1.6.55-android" ]]
           test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" || { echo 'Android SDK build-tools missing on runner' >&2; exit 1; }
           ./gradlew :app:assembleRelease -Pidj.python=true --no-daemon --max-workers=2
       - name: Verify manifest, signature, Leanback entry and checksum
@@ -69,13 +69,13 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/aapt" dump badging "$APK" > badging.txt
-          grep -F "package: name='app.iduanju' versionCode='1654' versionName='1.6.54-android'" badging.txt
+          grep -F "package: name='app.iduanju' versionCode='1655' versionName='1.6.55-android'" badging.txt
           grep -F "leanback-launchable-activity: name='app.iduanju.MainActivity'" badging.txt
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > signature.txt
           grep -qi '234724ee291dee3cf57e0f0f7b2fe9f954d3fe7c196b213996cfa8c8736f0293' signature.txt
           mkdir -p dist
-          cp "$APK" dist/iDuanJu-1.6.54-android.apk
-          sha256sum dist/iDuanJu-1.6.54-android.apk > dist/SHA256SUMS.txt
+          cp "$APK" dist/iDuanJu-1.6.55-android.apk
+          sha256sum dist/iDuanJu-1.6.55-android.apk > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
       - name: Publish signed Android TV release
         shell: bash
@@ -85,6 +85,6 @@ jobs:
             echo "Release $RELEASE_TAG already exists; refusing to overwrite." >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" dist/iDuanJu-1.6.54-android.apk dist/SHA256SUMS.txt \
-            --verify-tag --title "i短剧 Android TV 1.6.54" \
-            --notes-file docs/releases/v1.6.54-android.md
+          gh release create "$RELEASE_TAG" dist/iDuanJu-1.6.55-android.apk dist/SHA256SUMS.txt \
+            --verify-tag --title "i短剧 Android TV 1.6.55" \
+            --notes-file docs/releases/v1.6.55-android.md

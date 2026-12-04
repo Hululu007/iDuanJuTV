@@ -82,8 +82,19 @@ class MainActivity : ComponentActivity() {
         PipHost.onUserLeaveHint?.invoke()
     }
 
+    override fun onPause() {
+        // 普通失去前台时先暂停；画中画仍继续播放。
+        if (!PipHost.isInPip.value && !isInPictureInPictureMode) {
+            app.iduanju.ui.player.PlayerSession.pauseForBackground()
+        }
+        super.onPause()
+    }
+
     // 与手机版一致：切到后台补一次 WebDAV 自动同步（未开启/90 秒内已同步会直接返回）。
     override fun onStop() {
+        if (!PipHost.isInPip.value && !isInPictureInPictureMode) {
+            app.iduanju.ui.player.PlayerSession.pauseForBackground()
+        }
         super.onStop()
         (application as? IdjApp)?.syncWebDavOnBackground()
     }

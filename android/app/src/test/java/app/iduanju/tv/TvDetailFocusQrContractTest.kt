@@ -46,6 +46,16 @@ class TvDetailFocusQrContractTest {
     }
 
     @Test
+    fun tvboxConfig_focusStartsAtQrAndLinksImportActions() {
+        assertTrue("TVBox 配置页必须为扫码入口创建请求器", config.contains("val qrFocus = remember { FocusRequester() }"))
+        assertTrue("TVBox 配置页进入后首焦点必须落到扫码导入", config.contains("qrFocus.requestFocus()"))
+        assertTrue("扫码窗口关闭后必须恢复扫码入口焦点", config.contains("LaunchedEffect(isTv, qr)"))
+        assertTrue("返回键向下必须到扫码导入", config.contains("focusProperties { down = qrFocus }"))
+        assertTrue("扫码入口必须连接本地文件", config.contains("right = fileFocus"))
+        assertTrue("本地文件必须能返回扫码入口", config.contains("left = qrFocus"))
+    }
+
+    @Test
     fun qrImport_pushAutoClosesAndExecutes() {
         assertTrue("TVBox 扫码推送后立刻关闭窗口", config.contains("if (t.isNotEmpty())") && config.contains("qr = null"))
         assertTrue("TVBox 推送内容自动导入", config.contains("run(\"正在导入推送的内容…\""))

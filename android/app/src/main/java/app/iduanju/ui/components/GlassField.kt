@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -86,8 +87,10 @@ fun GlassTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
+            // 调用方的 focusRequester / focusProperties 必须排在 focusable 之前；高亮也必须在焦点节点之前观察。
+            // 原顺序 focusable → highlight → fieldModifier 会让遥控请求器挂在焦点节点之后，输入框无法接焦点。
             modifier = fieldModifier
-                .then(if (LocalTvMode.current) Modifier.tvFocusHighlight(radius = 14.dp) else Modifier)
+                .then(if (LocalTvMode.current) Modifier.tvFocusHighlight(radius = 14.dp).focusable() else Modifier)
                 .fillMaxWidth()
                 .semantics {
                     if (label != null) contentDescription = label

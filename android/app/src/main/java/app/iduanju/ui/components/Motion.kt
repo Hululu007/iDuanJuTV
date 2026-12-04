@@ -43,27 +43,28 @@ object Motion {
     fun <T> fade(ms: Int = SHORT) = tween<T>(ms)
 
     /** Centred modal panels (dialogs, countdown cards, tablet sheets). */
-    val modalEnter: EnterTransition get() = fadeIn(tween(SHORT)) + scaleIn(DS.panel(), initialScale = 0.94f)
-    val modalExit: ExitTransition get() = fadeOut(tween(QUICK)) + scaleOut(tween(SHORT), targetScale = 0.96f)
+    private val reduced: Boolean get() = app.iduanju.performance.DevicePerformanceProfile.currentOrHigh().lowEnd
+    val modalEnter: EnterTransition get() = if (reduced) fadeIn(tween(QUICK)) else fadeIn(tween(SHORT)) + scaleIn(DS.panel(), initialScale = 0.94f)
+    val modalExit: ExitTransition get() = if (reduced) fadeOut(tween(QUICK)) else fadeOut(tween(QUICK)) + scaleOut(tween(SHORT), targetScale = 0.96f)
 
     /** Panels rising from the bottom edge (player sheets, play bars, toasts). */
-    val riseEnter: EnterTransition get() = fadeIn(tween(SHORT)) + slideInVertically(DS.panel()) { it / 6 }
-    val riseExit: ExitTransition get() = fadeOut(tween(QUICK)) + slideOutVertically(tween(SHORT, easing = Accelerate)) { it / 8 }
+    val riseEnter: EnterTransition get() = if (reduced) fadeIn(tween(QUICK)) else fadeIn(tween(SHORT)) + slideInVertically(DS.panel()) { it / 6 }
+    val riseExit: ExitTransition get() = if (reduced) fadeOut(tween(QUICK)) else fadeOut(tween(QUICK)) + slideOutVertically(tween(SHORT, easing = Accelerate)) { it / 8 }
 
     /** Side drawers (landscape channel list, danmaku settings). */
-    val sideEnter: EnterTransition get() = fadeIn(tween(SHORT)) + slideInHorizontally(DS.panel()) { it / 4 }
-    val sideExit: ExitTransition get() = fadeOut(tween(QUICK)) + slideOutHorizontally(tween(SHORT, easing = Accelerate)) { it / 4 }
+    val sideEnter: EnterTransition get() = if (reduced) fadeIn(tween(QUICK)) else fadeIn(tween(SHORT)) + slideInHorizontally(DS.panel()) { it / 4 }
+    val sideExit: ExitTransition get() = if (reduced) fadeOut(tween(QUICK)) else fadeOut(tween(QUICK)) + slideOutHorizontally(tween(SHORT, easing = Accelerate)) { it / 4 }
 
     // ── Page transitions ────────────────────────────────────────────────────────────────────────────────
     // navigation-compose defaults to a 700 ms cross-fade, which reads as lag. Pushes slide a fifth of the width like
     // iOS (a full-width slide would show the first, heaviest frames of the new page); tabs only fade.
-    val pagePushEnter: EnterTransition get() =
+    val pagePushEnter: EnterTransition get() = if (reduced) fadeIn(tween(QUICK)) else
         slideInHorizontally(tween(LONG, easing = Decelerate)) { it / 5 } + fadeIn(tween(SHORT))
-    val pagePushExit: ExitTransition get() =
+    val pagePushExit: ExitTransition get() = if (reduced) fadeOut(tween(QUICK)) else
         slideOutHorizontally(tween(LONG, easing = Decelerate)) { -it / 10 } + fadeOut(tween(SHORT))
-    val pagePopEnter: EnterTransition get() =
+    val pagePopEnter: EnterTransition get() = if (reduced) fadeIn(tween(QUICK)) else
         slideInHorizontally(tween(LONG, easing = Decelerate)) { -it / 10 } + fadeIn(tween(SHORT))
-    val pagePopExit: ExitTransition get() =
+    val pagePopExit: ExitTransition get() = if (reduced) fadeOut(tween(QUICK)) else
         slideOutHorizontally(tween(MEDIUM, easing = Emphasized)) { it / 5 } + fadeOut(tween(SHORT))
 
     val tabEnter: EnterTransition get() = fadeIn(tween(SHORT))
@@ -95,6 +96,7 @@ fun rememberHaptics(): Haptics {
  */
 @Composable
 fun Modifier.pressScale(source: InteractionSource, scale: Float = 0.97f, dim: Float = 0.9f): Modifier {
+    if (!app.iduanju.performance.DevicePerformanceProfile.currentOrHigh().animationsEnabled) return this
     val pressed by source.collectIsPressedAsState()
     val s = animateFloatAsState(if (pressed) scale else 1f, DS.press(), label = "pressScale")
     return this.graphicsLayer {

@@ -152,6 +152,7 @@ fun GlassDialog(
 class DialogAction(
     val text: String, val tone: ButtonTone = ButtonTone.Glass, val enabled: Boolean = true, val loading: Boolean = false,
     val focusRequester: FocusRequester? = null, val focusUp: FocusRequester? = null, val focusDown: FocusRequester? = null,
+    val focusLeft: FocusRequester? = null, val focusRight: FocusRequester? = null,
     val onClick: () -> Unit,
 )
 
@@ -200,24 +201,34 @@ private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: Fo
     // TV 硬规定：弹窗打开后把初始焦点放到第一个动作按钮（通常是取消），否则遥控方向键无处落点。
     val isTv = LocalTvMode.current
     val tvFocus = remember { FocusRequester() }
+    // 动作按钮的左右规则必须写在焦点节点之前（GlassButton 内部才是 focusable），否则水平方向会落空。
+    val testR = actions.getOrNull(0)?.focusRequester
+    val pushR = actions.getOrNull(1)?.focusRequester
+    val pullR = actions.getOrNull(2)?.focusRequester
     LaunchedEffect(isTv, actions.size, initialFocusRequester) {
         if (isTv && actions.isNotEmpty()) { delay(120); runCatching { (initialFocusRequester ?: actions.first().focusRequester ?: tvFocus).requestFocus() } }
     }
     fun modFor(a: DialogAction): Modifier {
         val requester = a.focusRequester ?: if (a === actions.firstOrNull()) tvFocus else null
+        val i = actions.indexOf(a)
         return (if (requester != null) Modifier.focusRequester(requester) else Modifier).then(
-            if (a.focusUp != null || a.focusDown != null) Modifier.focusProperties {
+            Modifier.focusProperties {
                 if (a.focusUp != null) up = a.focusUp
                 if (a.focusDown != null) down = a.focusDown
-            } else Modifier,
+                // 同一行的三个动作：左右键按动作顺序移动，边界不绕回。
+                val l = a.focusLeft ?: testR?.takeIf { i > 0 && i < 3 }
+                val r = a.focusRight ?: pullR?.takeIf { i in 0..1 }
+                if (l != null) left = l
+                if (r != null) right = r
+            },
         )
     }
     if (sideBySide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        actions.forEach { a -> GlassButton(a.text, modFor(a).weight(1f), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick) }
+        actions.forEach { a -> GlassButton(a.text, modifier = modFor(a).weight(1f), tone = a.tone, size = ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick) }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // The confirming action is listed last, so it comes first when stacked.
         (if (actions.size == 2) actions.reversed() else actions).forEach { a ->
-            GlassButton(a.text, modFor(a).fillMaxWidth(), a.tone, ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick)
+            GlassButton(a.text, modifier = modFor(a).fillMaxWidth(), tone = a.tone, size = ButtonSize.Regular, enabled = a.enabled, loading = a.loading, shape = RoundedCornerShape(14.dp), onClick = a.onClick)
         }
     }
 }

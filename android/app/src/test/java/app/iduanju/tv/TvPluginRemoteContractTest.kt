@@ -119,7 +119,8 @@ class TvPluginRemoteContractTest {
     @Test
     fun subscriptionActions_areSeparateSingleClickTargets() {
         val source = plugins
-        assertTrue("删除订阅按钮可聚焦", source.contains("Modifier.focusRequester(deleteFocus).focusProperties"))
+        assertTrue("删除订阅按钮可聚焦", source.contains("Modifier.focusRequester(deleteFocus)"))
+        assertTrue("删除按钮的方向规则由组件参数承载", source.contains("focusUp = tvBack.takeIf"))
         assertTrue("全部安装动作可聚焦", source.contains("Modifier.focusRequester(allFocus)"))
         assertTrue("安装条目使用焦点请求器", source.contains("focusRequester = if (isTv && action != null) focus else null"))
         val entry = TvRepo.methodBody(source, "private fun EntryRow(")
@@ -144,8 +145,9 @@ class TvPluginRemoteContractTest {
         assertTrue(sources.contains("focusDown = if (isTv) adFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) prefetchFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) cacheFocus else null"))
-        assertTrue(sources.contains("down = backFocus"))
-        assertTrue(sources.contains("Modifier.focusRequester(cacheFocus).focusProperties"))
+        // 滑块的方向规则由 GlassSlider 的 focusUp/focusDown 参数承载，不再写在控件外。
+        assertTrue(sources.contains("Modifier.focusRequester(cacheFocus)"))
+        assertTrue(sources.contains("focusDown = backFocus.takeIf { isTv }"))
         assertTrue(sources.contains("LocalTvMode.current"))
     }
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -84,6 +86,7 @@ import app.iduanju.ui.components.GlassSpinner
 import app.iduanju.ui.components.GlassToast
 import app.iduanju.ui.components.Hairline
 import app.iduanju.ui.components.dsCard
+import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -576,10 +579,8 @@ fun HongguoLoginScreen(onBack: () -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .background(c.bg)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {},
+                    // 仅用于截断隐藏 WebView 的触摸，不创建遥控焦点节点。
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 Column(
                     Modifier
@@ -684,7 +685,7 @@ private fun QrLoginCard(
                         Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.72f))
-                            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onRefresh),
+                            .pressClick(label = "刷新二维码", onClick = onRefresh),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(

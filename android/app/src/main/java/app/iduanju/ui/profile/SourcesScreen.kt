@@ -81,7 +81,9 @@ fun SourcesScreen(onBack: () -> Unit) {
                     Text("${cacheMB} MB", color = c.secondary, fontSize = 14.sp)
                 }
                 GlassSlider(cacheMB.toFloat(), { cacheMB = (it / 100f).roundToInt() * 100 },
-                    modifier = if (isTv) Modifier.focusRequester(cacheFocus).focusProperties { up = prefetchFocus; down = backFocus } else Modifier,
+                    modifier = if (isTv) Modifier.focusRequester(cacheFocus) else Modifier,
+                    focusUp = prefetchFocus.takeIf { isTv },
+                    focusDown = backFocus.takeIf { isTv },
                     valueRange = 100f..2000f, steps = 18,
                     onValueChangeFinished = { ia.settings.playbackCacheMB = cacheMB }, label = "播放缓存上限", valueText = { "${it.roundToInt()} MB" })
             }

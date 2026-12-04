@@ -78,8 +78,11 @@ class TvPluginAccountContractTest {
     @Test
     fun loginDialogKeepsFocusInsideDialog() {
         assertTrue(login.contains("val isTv = LocalTvMode.current"))
-        assertTrue(login.contains("focusRequester(refreshFocus).focusProperties"))
-        assertTrue(login.contains("focusRequester(closeFocus).focusProperties"))
+        // 方向规则改由 GlassButton 的 focusUp/focusDown 参数承载（写在焦点节点内部）。
+        assertTrue(login.contains("focusRequester(refreshFocus)"))
+        assertTrue(login.contains("focusRequester(closeFocus)"))
+        assertTrue(login.contains("focusUp = closeFocus.takeIf { isTv }"))
+        assertTrue(login.contains("focusUp = refreshFocus.takeIf { isTv }"))
         assertTrue(login.contains("accounts.startQrLogin(pluginId)"))
         assertTrue(login.contains("accounts.pollQrLogin(session)"))
         assertTrue(login.contains("fun launchWebLogin()"))

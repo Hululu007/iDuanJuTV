@@ -164,7 +164,7 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
 private fun TrustBanner(repo: TVBoxRepo, onAsk: () -> Unit) {
     val c = IdjThemeColors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(c.warmSoft).clickable(onClick = onAsk).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(c.warmSoft).pressClick(label = "查看配置权限", onClick = onAsk).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Icons.Rounded.Shield, null, Modifier.size(18.dp), tint = c.accentWarm)
@@ -260,7 +260,7 @@ private fun FolderList(pane: SitePane, open: (VodItem) -> Unit) {
         MoreLink("返回", Icons.Rounded.Folder) { pane.folders.removeAt(pane.folders.lastIndex) }
         pane.folders.forEachIndexed { i, f ->
             Icon(Icons.Rounded.ChevronRight, null, Modifier.size(14.dp), tint = c.tertiary)
-            Text(f.title, color = if (i == pane.folders.lastIndex) c.text else c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable { while (pane.folders.size > i + 1) pane.folders.removeAt(pane.folders.lastIndex) })
+            Text(f.title, color = if (i == pane.folders.lastIndex) c.text else c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).pressClick(label = "返回 ${f.title}") { while (pane.folders.size > i + 1) pane.folders.removeAt(pane.folders.lastIndex) })
         }
     }
     key(list) { PagedList(list, open) }
@@ -486,7 +486,7 @@ private fun ChannelRow(row: LiveRow, now: String, favorite: Boolean, logoTemplat
     val c = IdjThemeColors
     val ch = row.channel
     val logo = ch.logo.ifEmpty { if (logoTemplate.contains("{name}")) logoTemplate.replace("{name}", ch.guideName) else "" }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().pressClick(label = ch.name, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(56.dp, 40.dp).clip(RoundedCornerShape(10.dp)).background(c.glass).border(1.dp, c.hairline, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             if (logo.isEmpty()) Text(ch.name.take(4), color = c.secondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             else AsyncImage(ImageRequest.Builder(LocalContext.current).data(logo).crossfade(false).build(), null, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
@@ -495,6 +495,6 @@ private fun ChannelRow(row: LiveRow, now: String, favorite: Boolean, logoTemplat
             Text(ch.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(now.ifEmpty { if (ch.urls.size > 1) "${row.group.name} · ${ch.urls.size} 条线路" else row.group.name }, color = if (now.isEmpty()) c.tertiary else c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "取消收藏" else "收藏", Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onFavorite).padding(8.dp), tint = if (favorite) c.accentWarm else c.tertiary)
+        Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "取消收藏" else "收藏", Modifier.size(36.dp).clip(CircleShape).pressClick(label = if (favorite) "取消收藏" else "收藏", onClick = onFavorite).padding(8.dp), tint = if (favorite) c.accentWarm else c.tertiary)
     }
 }

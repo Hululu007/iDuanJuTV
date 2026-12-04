@@ -63,14 +63,16 @@ fun ContentFilterScreen(onBack: () -> Unit) {
             WordField("非自愿题材", nonConsent, nonConsentFocus, saveFocus) { nonConsent = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton(
-                    if (dirty) "保存并立即生效" else "已是最新", Modifier.weight(1f).then(Modifier.focusRequester(saveFocus).focusProperties { up = nonConsentFocus; down = resetFocus }),
+                    if (dirty) "保存并立即生效" else "已是最新", Modifier.weight(1f).then(Modifier.focusRequester(saveFocus)),
+                    focusUp = nonConsentFocus, focusDown = resetFocus,
                     size = ButtonSize.Regular, enabled = dirty,
                 ) {
                     store.save(ContentFilter.parse(cjk), ContentFilter.parse(latin), ContentFilter.parse(nonConsent))
                     notice = "已保存并立即生效"
                 }
                 GlassButton(
-                    "恢复默认", Modifier.focusRequester(resetFocus).focusProperties { up = saveFocus; down = cjkFocus },
+                    "恢复默认", Modifier.focusRequester(resetFocus),
+                    focusUp = saveFocus, focusDown = cjkFocus,
                     size = ButtonSize.Regular,
                 ) {
                     store.resetToDefaults()

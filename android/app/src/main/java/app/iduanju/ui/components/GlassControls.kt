@@ -35,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,6 +101,14 @@ fun GlassButton(
     loading: Boolean = false,
     colors: IdjColors = IdjThemeColors,
     shape: Shape = CircleShape,
+    // TV 焦点参数：紧随 modifier，调用方按具名传；tone/size/onClick 仍保持位置参数兼容。
+    focusRequester: FocusRequester? = null,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
+    focusLeft: FocusRequester? = null,
+    focusRight: FocusRequester? = null,
+    /** TV 焦点带内的子按钮：只负责点击外观，不参与焦点导航（整条带才是焦点目标）。 */
+    focusableInTv: Boolean = true,
     onClick: () -> Unit,
 ) {
     val src = remember { MutableInteractionSource() }
@@ -119,11 +130,21 @@ fun GlassButton(
     val bare = tone == ButtonTone.Plain || tone == ButtonTone.DangerPlain
     Row(
         modifier
+            // 先挂焦点请求与方向规则，再挂 pressScale 等绘制层；tvRemoteClick 内部才创建焦点节点。
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (focusUp != null || focusDown != null || focusLeft != null || focusRight != null) Modifier.focusProperties {
+                    focusUp?.let { up = it }
+                    focusDown?.let { down = it }
+                    focusLeft?.let { left = it }
+                    focusRight?.let { right = it }
+                } else Modifier,
+            )
             .pressScale(src)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .then(surface)
             .tvFocusHighlight(enabled = enabled, radius = 20.dp)
-            .tvRemoteClick(enabled = live, onClick = onClick)
+            .tvRemoteClick(enabled = live, onClick = onClick, focusable = focusableInTv)
             .heightIn(min = size.minHeight)
             .padding(horizontal = if (bare) size.hPad * 0.65f else size.hPad, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,11 +179,20 @@ fun GlassTextButton(
 @Composable
 fun PlainIconButton(
     icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color = IdjThemeColors.text, iconSize: Dp = 22.dp,
-    enabled: Boolean = true, onClick: () -> Unit,
+    enabled: Boolean = true,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
+    onClick: () -> Unit,
 ) {
     val src = remember { MutableInteractionSource() }
     Box(
-        modifier.size(44.dp).pressScale(src, 0.9f).clip(CircleShape).tvFocusHighlight(enabled = enabled, radius = 22.dp)
+        modifier
+            // 方向规则写在 tvRemoteClick 之前：焦点节点在 tvRemoteClick 内部。
+            .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {
+                focusUp?.let { up = it }
+                focusDown?.let { down = it }
+            } else Modifier)
+            .size(44.dp).pressScale(src, 0.9f).clip(CircleShape).tvFocusHighlight(enabled = enabled, radius = 22.dp)
             .tvRemoteClick(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(iconSize), tint = if (enabled) tint else tint.copy(alpha = tint.alpha * 0.38f)) }
@@ -325,6 +355,8 @@ fun GlassSlider(
     colors: IdjColors = IdjThemeColors,
     label: String? = null,
     valueText: ((Float) -> String)? = null,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
 ) {
     val haptics = rememberHaptics()
     val change by rememberUpdatedState(onValueChange)
@@ -341,6 +373,11 @@ fun GlassSlider(
     val tickInk = if (colors.dark) Color.White.copy(0.35f) else Color.Black.copy(0.22f)
     Canvas(
         modifier
+            // TV：方向规则写在 focusable 之前，才作用于这个滑块自己的焦点节点（与 rowClick 同一约定）。
+            .then(if (LocalTvMode.current && enabled && (focusUp != null || focusDown != null)) Modifier.focusProperties {
+                focusUp?.let { up = it }
+                focusDown?.let { down = it }
+            } else Modifier)
             .then(if (LocalTvMode.current && enabled) Modifier.tvFocusHighlight(radius = 14.dp).focusable().onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false else {
                     val step = if (steps > 0) span / (steps + 1) else span / 100f

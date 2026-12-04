@@ -1,7 +1,5 @@
 package app.iduanju.ui.profile
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
-import app.iduanju.data.AppBackup
 import app.iduanju.data.HongguoWebAccount
 import app.iduanju.data.WatchProgress
 import app.iduanju.plugin.PluginAccountManager
@@ -67,37 +64,8 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     var message by remember { mutableStateOf<String?>(null) }
     var loginPluginId by remember { mutableStateOf<String?>(null) }
     var confirmLogoutPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var backupBusy by remember { mutableStateOf(false) }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it) }
-
-    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri == null || backupBusy) return@rememberLauncherForActivityResult
-        backupBusy = true
-        scope.launch {
-            runCatching {
-                val bytes = withContext(Dispatchers.IO) { AppBackup.createBackupData(ctx) }
-                withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法写入目标文件")
-                }
-                "已导出完整备份（${maxOf(1, bytes.size / 1024)} KB）"
-            }.onSuccess(notify).onFailure { notify("备份导出失败：${it.message ?: "未知错误"}") }
-            backupBusy = false
-        }
-    }
-    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || backupBusy) return@rememberLauncherForActivityResult
-        backupBusy = true
-        scope.launch {
-            runCatching {
-                val bytes = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取备份文件")
-                }
-                withContext(Dispatchers.IO) { AppBackup.restore(ctx, bytes).toastText }
-            }.onSuccess(notify).onFailure { notify("恢复失败：${it.message ?: "文件无效"}") }
-            backupBusy = false
-        }
-    }
 
     val loginPlugins by remember {
         derivedStateOf { ia.plugins.loginPlugins().filter { !it.adult || ia.cms.adultUnlocked } }
@@ -181,15 +149,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 val wd = ia.webdav
                 LinkRow("WebDAV 多端同步", ProfileIcons.sync, trailing = wd.statusBadge,
                     sub = "与手机版双向合并进度、收藏、插件与 TVBox 配置") { go("webdav") }
-                RowDivider()
-                LinkRow(if (backupBusy) "正在处理备份…" else "导出完整备份（.idjbackup）", ProfileIcons.download,
-                    sub = "插件、账号会话、TVBox 配置、历史与收藏") {
-                    if (!backupBusy) exportBackupLauncher.launch(AppBackup.defaultFileName())
-                }
-                RowDivider()
-                LinkRow("从备份文件恢复", ProfileIcons.reset, sub = "智能合并，本机更新的进度优先") {
-                    if (!backupBusy) importBackupLauncher.launch(arrayOf("*/*"))
-                }
             }
         }
         // TV 不需要「阅读与频道」块（硬规定：仅 LocalTvMode 门控，手机/平板不变）。
@@ -292,15 +251,19 @@ private fun PluginAccountsGroup(
 /** 「扩展与插件」组；TV 模式下整组放到首屏，焦点先落在「插件」。 */
 @Composable
 private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, firstFocus: FocusRequester?, onPluginFocus: () -> Unit) {
+    val isTv = LocalTvMode.current
+    val tvboxFocus = remember { FocusRequester() }
+    val sourcesFocus = remember { FocusRequester() }
     GroupItem("扩展与插件") {
         val adult = ia.cms.adultUnlocked
         val n = ia.plugins.plugins.count { !it.adult || adult } + ia.cms.sites.count { !it.adult || adult }
         LinkRow("插件", ProfileIcons.plugin, trailing = n.takeIf { it > 0 }?.let { "$it 个" },
-            focusRequester = firstFocus, onTvFocus = onPluginFocus) { go("plugins") }
+            focusRequester = firstFocus, focusDown = tvboxFocus.takeIf { isTv }, onTvFocus = onPluginFocus) { go("plugins") }
         RowDivider()
-        LinkRow("TVBox 配置", ProfileIcons.sources, trailing = ia.tvbox.repos.size.takeIf { it > 0 }?.let { "$it 个" }) { go("tvbox/config") }
+        LinkRow("TVBox 配置", ProfileIcons.sources, trailing = ia.tvbox.repos.size.takeIf { it > 0 }?.let { "$it 个" },
+            focusRequester = tvboxFocus.takeIf { isTv }, focusUp = firstFocus?.takeIf { isTv }, focusDown = sourcesFocus.takeIf { isTv }) { go("tvbox/config") }
         RowDivider()
-        LinkRow("片源管理", ProfileIcons.sources) { go("sources") }
+        LinkRow("片源管理", ProfileIcons.sources, focusRequester = sourcesFocus.takeIf { isTv }, focusUp = tvboxFocus.takeIf { isTv }) { go("sources") }
     }
 }
 

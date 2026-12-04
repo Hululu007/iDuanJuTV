@@ -4,9 +4,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * TV 播放器 FongMi 风格契约（1.6.54）：
+ * TV 播放器 WebHTV 风格契约：
  * - TV 专属，手机 / 平板保持 PlayerChrome 原布局；
- * - 顶栏 = 返回 · 标题 · 分辨率；右侧竖排圆形图标（信息 / 锁 / 弹幕 / 收藏）；
+ * - 顶栏 = 返回 · 标题 · 分辨率；操作统一位于底部横向遥控菜单；
  * - 中央后退 10 / 播放暂停 / 前进 10 在点播与直播都显示；
  * - 底部一行纯文字操作项，无图标、无玻璃卡片；进度条右侧显示总时长；
  * - OK：控制栏隐藏时只负责呼出控制栏（不再直接暂停），MENU 呼出并落焦首项。
@@ -24,23 +24,26 @@ class TvPlayerFongMiContractTest {
         assertTrue(chrome.contains("TvConsole(session, ui, dims, enabled, seekPreview, alpha, tvMenuFocus, modifier)"))
         // 纯文字 chip：没有 icon 参数，文字项直接映射现有面板。
         assertTrue(tv.contains("internal fun TvTextChip("))
-        assertTrue(tv.contains("TvTextChip(if (session.queued) \"章节\" else \"选集\""))
-        assertTrue(tv.contains("TvTextChip(\"更多设置\""))
+        assertTrue(tv.contains("TvTextChip(\"下一集\""))
+        assertTrue(tv.contains("TvTextChip(\"选集\""))
+        assertTrue(tv.contains("TvTextChip(\"播放器\""))
+        assertTrue(tv.contains("Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())"))
+        assertTrue("操作条必须位于进度条之前", tv.indexOf("TvVodRow(session") < tv.indexOf("PlayerTimeBar(session.clock"))
     }
 
     @Test
-    fun topBarTitleWithResolution_sideRailIcons() {
+    fun topBarTitleWithResolution_withoutPhoneStyleSideRail() {
         assertTrue(screen.contains("if (isTv) TvTopBar(session, dims, label, chromeOn, alpha, onBack)"))
         assertTrue(tv.contains("session.tags.res"))
-        assertTrue(screen.contains("if (isTv && !ui.locked) TvSideRail("))
-        assertTrue(tv.contains("Icons.Filled.Info"))
-        assertTrue(tv.contains("if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen"))
+        assertTrue(!screen.contains("if (isTv && !ui.locked) TvSideRail("))
     }
 
     @Test
-    fun centerTransportShownForVodOnTv() {
-        assertTrue(screen.contains("if (session.live || isTv) {"))
-        assertTrue(screen.contains("CenterTransport(session, dims, ui.showChrome && (ready || isTv)"))
+    fun centerTransportOnlyForLiveOnTv() {
+        // TV 点播不渲染手机式中央 −10s / 播放 / +10s 圆钮组；直播保留换台与暂停。
+        val at = screen.indexOf("// TV：中央手机式 ±10s 圆形按钮组不渲染")
+        assertTrue(at >= 0 && screen.indexOf("CenterTransport(session", at).let { it > at && it - at < 400 })
+        assertTrue(!screen.contains("if (session.live || isTv) {"))
     }
 
     @Test
@@ -61,5 +64,26 @@ class TvPlayerFongMiContractTest {
         assertTrue(screen.contains("if (isTv && ui.locked) TvLockedBadge(ui, unlockFocus"))
         assertTrue(screen.contains("unlockFocus.requestFocus()"))
         assertTrue(screen.contains("if (nativeCode == AndroidKeyEvent.KEYCODE_MENU) {"))
+    }
+
+    @Test
+    fun webHtvMenuUsesRealActionsOnly() {
+        val vod = TvRepo.methodBody(tv, "private fun RowScope.TvVodRow")
+        val live = TvRepo.methodBody(tv, "private fun RowScope.TvLiveRow")
+        assertTrue(vod.indexOf("TvTextChip(\"下一集\"") < vod.indexOf("TvTextChip(\"上一集\""))
+        assertTrue(vod.contains("session.retry()"))
+        assertTrue(vod.contains("ui.toggle(PlayerPanel.Episodes)"))
+        assertTrue(!vod.contains("TvTextChip(\"硬解\""))
+        assertTrue(!vod.contains("TvTextChip(\"循环\""))
+        assertTrue(!live.contains("TvTextChip(\"反转\""))
+        assertTrue(!live.contains("TvTextChip(\"跨类\""))
+    }
+
+    @Test
+    fun tvChromeDoesNotAutoHide_andBackClosesUiFirst() {
+        val body = TvRepo.methodBody(screen, "private fun onTvRemoteKey")
+        // WebHTV 行为：TV 不用手机式 4 秒自动收起；返回键先收控制栏再退出播放。
+        assertTrue(screen.contains("val tvChromeHeld = isTv"))
+        assertTrue(body.contains("ui.showChrome -> { ui.showChrome = false"))
     }
 }

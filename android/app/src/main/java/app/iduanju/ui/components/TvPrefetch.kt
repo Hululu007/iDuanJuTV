@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import app.iduanju.data.Catalog
+import app.iduanju.performance.DevicePerformanceProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun Modifier.tvPrefetchDetail(sid: String, delayMs: Long = 250L): Modifier {
     if (!LocalTvMode.current) return this
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // ≤2GB / lowRam 盒子完全关闭详情预取，避免遥控滑动时触发网络、QuickJS 与图片并发。
+    if (DevicePerformanceProfile.current(context).detailPrefetchConcurrency == 0) return this
     val scope = rememberCoroutineScope()
     var job by remember(sid) { mutableStateOf<Job?>(null) }
     DisposableEffect(sid) {

@@ -17,6 +17,8 @@ class TvFocusContractTest {
     private val designKit = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/DesignKit.kt")
     private val glassControls = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassControls.kt")
     private val root = TvRepo.read("android/app/src/main/java/app/iduanju/ui/RootScreen.kt")
+    private val glass = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/Glass.kt")
+    private val field = TvRepo.read("android/app/src/main/java/app/iduanju/ui/components/GlassField.kt")
     private val main = TvRepo.read("android/app/src/main/java/app/iduanju/MainActivity.kt")
 
     @Test
@@ -52,6 +54,27 @@ class TvFocusContractTest {
         val click = body.indexOf(".tvRemoteClick")
         assertTrue("tvFocusHighlight 必须观察 clickable 焦点目标", ring in 0 until click)
         assertTrue("clickable 前不得插入第二个 focusable", !body.substring(0, click).contains("Modifier.focusable()"))
+    }
+
+    @Test
+    fun highlightDoesNotCreateSecondFocusTarget() {
+        val body = TvRepo.methodBody(support, "fun Modifier.tvFocusHighlight")
+        assertTrue("焦点高亮只能观察焦点，不能再创建第二个焦点节点", !body.contains("focusTarget()"))
+    }
+
+    @Test
+    fun textFieldRequesterPrecedesFocusable() {
+        val body = TvRepo.methodBody(field, "fun GlassTextField")
+        assertTrue("输入框 fieldModifier 必须排在 focusable 之前", body.indexOf("modifier = fieldModifier") in 0 until body.indexOf(".focusable()"))
+    }
+
+    @Test
+    fun tvNavigationRailHasExplicitFocusChain() {
+        val body = TvRepo.methodBody(glass, "fun GlassNavigationRail")
+        assertTrue("主导航必须给每一项分配请求器", body.contains("List(items.size) { FocusRequester() }"))
+        assertTrue("主导航必须显式连接上一项", body.contains("up = itemFocus[i - 1]"))
+        assertTrue("主导航必须显式连接下一项", body.contains("down = itemFocus[i + 1]"))
+        assertTrue("主导航确认键必须走 TV 遥控点击", body.contains(".tvRemoteClick(onClick = { onSelect(i) })"))
     }
 
     @Test

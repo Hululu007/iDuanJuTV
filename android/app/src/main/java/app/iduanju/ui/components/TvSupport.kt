@@ -81,6 +81,7 @@ fun Modifier.tvFocusHighlight(
     var focused by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (focused) scale else 1f, label = "tvFocusScale")
     this
+        // 高亮必须先观察焦点：onFocusChanged 只能看到链上排在它后面的焦点节点。
         .onFocusChanged { focused = it.isFocused }
         .graphicsLayer {
             scaleX = grow.value

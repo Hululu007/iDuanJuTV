@@ -80,7 +80,10 @@ object Catalog {
     /** 正在预取的 sid，避免遥控器在卡片间移动时对同一部剧重复发请求。 */
     private val prefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** 预取并发上限：最多 2 个，避免和首屏请求 / 播放抢插件 QuickJS 与带宽。 */
-    private val prefetchSlots = java.util.concurrent.Semaphore(2, true)
+    private val prefetchSlots by lazy {
+        val n = app.iduanju.performance.DevicePerformanceProfile.current(IdjApp.instance).detailPrefetchConcurrency
+        java.util.concurrent.Semaphore(n.coerceAtLeast(1), true)
+    }
 
     /**
      * 电视端「焦点停留即预热」：卡片获得焦点后延迟调用，把详情写进 [detailCache]，
@@ -88,6 +91,7 @@ object Catalog {
      */
     suspend fun prefetch(sid: String) {
         if (sid.isEmpty() || isLive(sid)) return
+        if (app.iduanju.performance.DevicePerformanceProfile.current(IdjApp.instance).detailPrefetchConcurrency == 0) return
         if (cachedDetail(sid) != null) return
         if (!prefetchInFlight.add(sid)) return
         if (!prefetchSlots.tryAcquire()) {

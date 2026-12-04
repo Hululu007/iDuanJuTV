@@ -1,6 +1,10 @@
 package app.iduanju.ui.profile
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -8,18 +12,36 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
+import app.iduanju.tvbox.QrImportDialog
+import app.iduanju.tvbox.QrImportServer
 import app.iduanju.ui.components.*
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * 扫码页预填：`地址|账号|密码|目录`；[onlyTail] 为真时省略地址（坚果云地址固定写死）。
+ * 内容随推送更新，电视端不需要键盘，手机端只需补空位。
+ */
+private fun webdavPrefill(sync: app.iduanju.data.WebDAVSync, onlyTail: Boolean): String {
+    val tail = "|" + sync.username + "|" + sync.password + "|" + sync.remoteFolder.ifBlank { "iDuanJu" }
+    return if (onlyTail) tail else sync.serverURL + tail
+}
 
 /** 我的 → 数据备份与迁移 → WebDAV 多端同步（与手机版同布局、同流程）。 */
 @Composable
@@ -30,6 +52,47 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // 返回键和服务器配置必须使用不同请求器；同一个 FocusRequester 绑定两个节点会导致请求目标不确定。
+    val backFocus = remember { FocusRequester() }
+    val serverFocus = remember { FocusRequester() }
+    val usernameFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    val folderFocus = remember { FocusRequester() }
+    val autoSyncFocus = remember { FocusRequester() }
+    val syncNowFocus = remember { FocusRequester() }
+    val testFocus = remember { FocusRequester() }
+    val pushFocus = remember { FocusRequester() }
+    val pullFocus = remember { FocusRequester() }
+    val clearFocus = remember { FocusRequester() }
+    val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    // 部分盒子没有正确上报 uiMode/LEANBACK，但会报告 DPAD 导航；仅在 WebDAV 页面局部补齐判定。
+    val remoteWebDav = LocalTvMode.current ||
+        configuration.navigation == Configuration.NAVIGATION_DPAD ||
+        isTelevision(context)
+    // TV：WebDAV 四项配置改走局域网扫码导入（与 TVBox 配置 / idj1 订阅导入同一套 QrImportServer）。
+    var qr by remember { mutableStateOf<QrImportServer?>(null) }
+    // 扫码页预填内容：快捷填充行先写入地址，手机只需补账号 / 密码。
+    var qrPrefill by remember { mutableStateOf("") }
+    // TV 次要动作带：0 = 测试并保存，1 = 仅上传，2 = 仅拉取。
+    var tvSecondaryIndex by remember { mutableIntStateOf(0) }
+    fun openQr(title: String, hint: String, prefill: String) {
+        qrPrefill = prefill
+        qr = QrImportServer(
+            title = title,
+            hint = hint,
+            textPlaceholder = "服务器地址|账号|密码|远程目录",
+            rows = 4,
+        )
+    }
+    // 首次进入、扫码取消或手机推送自动关闭后，焦点都回到唯一的服务器配置入口。
+    androidx.compose.runtime.LaunchedEffect(remoteWebDav, qr) {
+        if (!remoteWebDav || qr != null) return@LaunchedEffect
+        repeat(6) {
+            kotlinx.coroutines.delay(120)
+            if (runCatching { serverFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
 
     fun runAction(work: suspend () -> String) {
         scope.launch {
@@ -62,7 +125,9 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
         }
     }
 
-    SettingsPage("WebDAV 多端同步", onBack) {
+    // WebDAV 局部启用遥控模式，不改变应用其他页面的焦点行为。
+    CompositionLocalProvider(LocalTvMode provides remoteWebDav) {
+    SettingsPage("WebDAV 多端同步", onBack, tvBackFocus = backFocus, tvBackDown = serverFocus) {
         Row(
             Modifier.fillMaxWidth().dsCard(20.dp).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -81,54 +146,75 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
             }
         }
 
-        Group("常用服务快捷填充") {
-            LinkRow("坚果云 WebDAV", Icons.Outlined.Cloud, sub = "https://dav.jianguoyun.com/dav/") {
-                sync.serverURL = "https://dav.jianguoyun.com/dav/"
-                if (sync.remoteFolder.isBlank()) sync.remoteFolder = "iDuanJu"
-                message = "已填入坚果云地址，请填写注册邮箱与应用专用密码"
-                isError = false
-                GlassToast.show(message!!)
-            }
-            RowDivider()
-            LinkRow("Alist / OpenList / NAS", Icons.Outlined.Dns, sub = "支持局域网 http:// 与公网 https://") {
-                if (sync.serverURL.isBlank()) sync.serverURL = "https://your-nas.example.com/dav/"
-                message = "请将地址改为你的 WebDAV 根路径"
-                isError = false
-                GlassToast.show(message!!)
-            }
-        }
-
         Group(
             "服务器配置",
             footer = "密码经系统密钥库加密保存在本机，不会写入导出的备份文件。坚果云请前往网页版「安全选项」生成应用专用密码。",
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassTextField(
-                    value = sync.serverURL,
-                    onValueChange = { sync.serverURL = it },
-                    placeholder = "服务器地址，如 https://dav.jianguoyun.com/dav/",
-                    icon = Icons.Outlined.Link,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                GlassTextField(
-                    value = sync.username,
-                    onValueChange = { sync.username = it },
-                    placeholder = "账号 / 邮箱",
-                    icon = Icons.Outlined.Person,
-                )
-                GlassTextField(
-                    value = sync.password,
-                    onValueChange = { sync.password = it },
-                    placeholder = "应用密码",
-                    icon = Icons.Outlined.Key,
-                    secure = true,
-                )
-                GlassTextField(
-                    value = sync.remoteFolder,
-                    onValueChange = { sync.remoteFolder = it },
-                    placeholder = "远程目录（默认 iDuanJu）",
-                    icon = Icons.Outlined.Folder,
-                )
+                if (remoteWebDav) {
+                    // TV 无软键盘：四个输入框合并为一行扫码导入，焦点链 serverFocus → autoSyncFocus 保持连续。
+                    LinkRow(
+                        "扫码填写服务器配置",
+                        Icons.Outlined.QrCodeScanner,
+                        sub = "地址 | 账号 | 密码 | 远程目录，一次推送四项",
+                        trailing = if (sync.isConfigured) "已配置" else null,
+                        focusRequester = serverFocus,
+                        focusUp = backFocus,
+                        focusDown = autoSyncFocus,
+                    ) {
+                        openQr(
+                            "WebDAV 配置",
+                            "按「服务器地址|账号|密码|远程目录」填写，例如 https://dav.jianguoyun.com/dav/|邮箱|应用密码|iDuanJu；推送后电视自动保存，无需再按确认。",
+                            if (sync.serverURL.isBlank()) "|||" else webdavPrefill(sync, false),
+                        )
+                    }
+                    if (sync.isConfigured) {
+                        RowDivider()
+                        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("当前配置", color = c.secondary, fontSize = 13.sp)
+                            Text(sync.serverURL, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                buildString {
+                                    append(if (sync.username.isBlank()) "账号未填" else sync.username)
+                                    append(" · 目录 ")
+                                    append(sync.remoteFolder.ifBlank { "iDuanJu" })
+                                },
+                                color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    GlassTextField(
+                        fieldModifier = Modifier.focusRequester(serverFocus).focusProperties { up = backFocus; down = usernameFocus },
+                        value = sync.serverURL,
+                        onValueChange = { sync.serverURL = it },
+                        placeholder = "服务器地址，如 https://dav.jianguoyun.com/dav/",
+                        icon = Icons.Outlined.Link,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    GlassTextField(
+                        fieldModifier = Modifier.focusRequester(usernameFocus).focusProperties { up = serverFocus; down = passwordFocus },
+                        value = sync.username,
+                        onValueChange = { sync.username = it },
+                        placeholder = "账号 / 邮箱",
+                        icon = Icons.Outlined.Person,
+                    )
+                    GlassTextField(
+                        fieldModifier = Modifier.focusRequester(passwordFocus).focusProperties { up = usernameFocus; down = folderFocus },
+                        value = sync.password,
+                        onValueChange = { sync.password = it },
+                        placeholder = "应用密码",
+                        icon = Icons.Outlined.Key,
+                        secure = true,
+                    )
+                    GlassTextField(
+                        fieldModifier = Modifier.focusRequester(folderFocus).focusProperties { up = passwordFocus; down = autoSyncFocus },
+                        value = sync.remoteFolder,
+                        onValueChange = { sync.remoteFolder = it },
+                        placeholder = "远程目录（默认 iDuanJu）",
+                        icon = Icons.Outlined.Folder,
+                    )
+                }
             }
             RowDivider()
             SwitchRow(
@@ -136,6 +222,9 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                 icon = Icons.Outlined.Sync,
                 sub = "启动与切到后台时自动双向合并进度和插件",
                 on = sync.autoSync,
+                focusRequester = autoSyncFocus,
+                focusUp = if (remoteWebDav) serverFocus else folderFocus,
+                focusDown = syncNowFocus,
                 onChange = { on ->
                     sync.autoSync = on
                     sync.saveConfig()
@@ -146,35 +235,104 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassButton(
                 text = sync.busy ?: "立即双向同步（推荐）",
-                modifier = Modifier.fillMaxWidth(),
                 tone = ButtonTone.Primary,
                 size = ButtonSize.Large,
                 icon = Icons.Outlined.Sync,
                 enabled = sync.busy == null,
                 loading = sync.busy != null,
+                modifier = Modifier.fillMaxWidth(),
+                focusRequester = syncNowFocus,
+                focusUp = autoSyncFocus,
+                focusDown = testFocus,
             ) { runAction { sync.syncNow() } }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // TV：三个次要动作合成一条横向焦点带（与底部播放菜单同一做法）——整条只有一个焦点目标，
+            // 左右键在组内移动、上下键回「立即同步」/ 去「清除配置」，不会掉进按钮内部或丢焦。
+            if (remoteWebDav) {
+                // 注意：tvFocusHighlight 会自带 focusTarget，必须放在 focusRequester/focusProperties 之后，
+                // 否则焦点规则会落到高亮节点上而不是真正的可聚焦节点。
+                Row(
+                    Modifier.fillMaxWidth()
+                        .focusRequester(testFocus)
+                        .focusProperties { up = syncNowFocus; down = if (sync.isConfigured) clearFocus else testFocus }
+                        .clip(RoundedCornerShape(16.dp))
+                        .tvFocusHighlight(radius = 16.dp)
+                        .onFocusChanged { f -> if (f.hasFocus && tvSecondaryIndex !in 0..2) tvSecondaryIndex = 0 }
+                        .onPreviewKeyEvent { e ->
+                            if (sync.busy != null) return@onPreviewKeyEvent false
+                            when (e.nativeKeyEvent.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    tvSecondaryIndex = (tvSecondaryIndex - 1).coerceAtLeast(0); true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    tvSecondaryIndex = (tvSecondaryIndex + 1).coerceAtMost(2); true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+                                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER, android.view.KeyEvent.KEYCODE_BUTTON_A -> {
+                                    when (tvSecondaryIndex) {
+                                        0 -> runAction { sync.testConnection() }
+                                        1 -> runAction { sync.pushOnly() }
+                                        else -> runAction { sync.pullOnly() }
+                                    }
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusable()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("测试并保存", "仅上传", "仅拉取").forEachIndexed { i, label ->
+                            val picked = tvSecondaryIndex == i
+                            GlassButton(
+                                text = label,
+                                tone = if (picked) ButtonTone.Tinted else ButtonTone.Glass,
+                                size = ButtonSize.Regular,
+                                enabled = sync.busy == null,
+                                modifier = Modifier.weight(1f),
+                                // 焦点只在整条带上；子按钮不参与焦点导航，避免二次焦点域。
+                                focusableInTv = false,
+                            ) {
+                                // 触摸 / 鼠标点选也走同一条动作，遥控确认键由上面的预览键处理。
+                                tvSecondaryIndex = i
+                                runAction {
+                                    when (i) { 0 -> sync.testConnection(); 1 -> sync.pushOnly(); else -> sync.pullOnly() }
+                                }
+                            }
+                    }
+                }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton(
                     text = "测试并保存",
-                    modifier = Modifier.weight(1f),
                     tone = ButtonTone.Glass,
                     size = ButtonSize.Regular,
                     enabled = sync.busy == null,
+                    modifier = Modifier.weight(1f),
+                    focusRequester = testFocus,
+                    focusUp = syncNowFocus,
+                    focusRight = pushFocus,
                 ) { runAction { sync.testConnection() } }
                 GlassButton(
                     text = "仅上传",
-                    modifier = Modifier.weight(1f),
                     tone = ButtonTone.Glass,
                     size = ButtonSize.Regular,
                     enabled = sync.busy == null,
+                    modifier = Modifier.weight(1f),
+                    focusRequester = pushFocus,
+                    focusUp = syncNowFocus,
+                    focusLeft = testFocus,
+                    focusRight = pullFocus,
                 ) { runAction { sync.pushOnly() } }
                 GlassButton(
                     text = "仅拉取",
-                    modifier = Modifier.weight(1f),
                     tone = ButtonTone.Glass,
                     size = ButtonSize.Regular,
                     enabled = sync.busy == null,
+                    modifier = Modifier.weight(1f),
+                    focusRequester = pullFocus,
+                    focusUp = syncNowFocus,
+                    focusLeft = pushFocus,
                 ) { runAction { sync.pullOnly() } }
             }
         }
@@ -183,7 +341,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
 
         if (sync.isConfigured) {
             Group("管理") {
-                LinkRow("清除 WebDAV 配置", Icons.Outlined.Delete, tint = c.danger) {
+                LinkRow("清除 WebDAV 配置", Icons.Outlined.Delete, tint = c.danger, focusRequester = clearFocus, focusUp = if (remoteWebDav) testFocus else pullFocus) {
                     confirmClear = true
                 }
             }
@@ -205,5 +363,34 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                 GlassToast.show(message!!)
             },
         )
+    }
+
+    // TV 扫码导入：手机推送后立即写入并保存，自动关闭扫码窗口，电视端无需再确认。
+    qr?.let { server ->
+        var notice by remember(server) { mutableStateOf<Pair<String, Boolean>?>(null) }
+        QrImportDialog(
+            server = server,
+            notice = notice,
+            prefill = qrPrefill,
+            onPush = { raw ->
+                val parts = raw.split('|').map { it.trim() }
+                if (parts.size >= 3 && parts[0].isNotBlank() && parts[1].isNotBlank() && parts[2].isNotBlank()) {
+                    sync.serverURL = parts[0]
+                    sync.username = parts[1]
+                    sync.password = parts[2]
+                    if (parts.size >= 4 && parts[3].isNotBlank()) sync.remoteFolder = parts[3]
+                    sync.saveConfig()
+                    message = "已导入 WebDAV 配置，可直接「测试并保存」或「立即双向同步」"
+                    isError = false
+                    GlassToast.show(message!!, long = true)
+                    qr = null
+                } else {
+                    // 格式不对不关窗，手机页可直接重推，避免电视端来回操作。
+                    notice = "格式需为：服务器地址|账号|密码|远程目录" to true
+                }
+            },
+            onDismiss = { qr = null },
+        )
+    }
     }
 }

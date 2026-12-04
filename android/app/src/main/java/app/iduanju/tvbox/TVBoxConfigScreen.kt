@@ -27,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +59,7 @@ import app.iduanju.ui.components.MiniButton
 import app.iduanju.ui.components.PillButton
 import app.iduanju.ui.components.PillTone
 import app.iduanju.ui.components.StatusTone
+import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +83,10 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    // TV：配置页首焦点落在扫码导入；返回、扫码、本地文件组成明确焦点链。
+    val backFocus = remember { FocusRequester() }
+    val qrFocus = remember { FocusRequester() }
+    val fileFocus = remember { FocusRequester() }
     val repo = store.activeRepo
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -97,6 +105,14 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     val shown = remember(repo?.sites, adult, query) {
         val q = query.trim()
         repo?.sites.orEmpty().filter { (adult || !it.site.adult) && !it.site.hide && (q.isEmpty() || it.site.name.contains(q, true) || it.site.api.contains(q, true)) }
+    }
+    LaunchedEffect(isTv, qr) {
+        // 初次进入、扫码窗口关闭或手机推送自动关闭后，都把焦点还给「扫码导入」。
+        if (!isTv || qr != null) return@LaunchedEffect
+        repeat(8) {
+            kotlinx.coroutines.delay(120)
+            if (runCatching { qrFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
     }
 
     fun run(what: String, work: suspend () -> ImportResult, owner: DepotRecord? = null) {
@@ -124,7 +140,9 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
 
     DSPage {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            DSNavBar("TVBox 配置", leading = { BackButton(onClick = onBack) })
+            DSNavBar("TVBox 配置", leading = {
+                BackButton(modifier = if (isTv) Modifier.focusRequester(backFocus).focusProperties { down = qrFocus } else Modifier, onClick = onBack)
+            })
             LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "import") {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -135,8 +153,14 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             // 电视遥控没法调出系统输入法粘贴：该入口只在手机 / 平板显示。
                             if (!isTv) CapsuleButton("粘贴内容", Icons.Rounded.ContentPaste) { pasting = true }
-                            CapsuleButton("扫码导入", Icons.Rounded.QrCode) { if (qr == null) qr = QrImportServer() }
-                            CapsuleButton("本地文件", Icons.Rounded.Description) { picker.launch(arrayOf("*/*")) }
+                            CapsuleButton(
+                                "扫码导入", Icons.Rounded.QrCode,
+                                modifier = if (isTv) Modifier.focusRequester(qrFocus).focusProperties { up = backFocus; right = fileFocus } else Modifier,
+                            ) { if (qr == null) qr = QrImportServer() }
+                            CapsuleButton(
+                                "本地文件", Icons.Rounded.Description,
+                                modifier = if (isTv) Modifier.focusRequester(fileFocus).focusProperties { up = backFocus; left = qrFocus } else Modifier,
+                            ) { picker.launch(arrayOf("*/*")) }
                         }
                         busy?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { TvSpinner(14); Text(it, color = c.secondary, fontSize = 13.sp) } }
                         notice?.let { (text, bad) -> Text(text, color = if (bad) c.accentWarm else c.secondary, fontSize = 13.sp, lineHeight = 19.sp) }
@@ -159,7 +183,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                             if (i > 0) TvDivider()
                             TvRow(r.name, r.error ?: "${r.sites.size} 站点 · ${r.lives.size} 直播 · ${date(r.record.updatedAt)}", selected = r.id == repo?.id, warn = r.error != null, onClick = { store.select(r.id) }) {
                                 if (r.config.hasCode) DSStatus(if (r.trusted) "已信任" else "未信任", if (r.trusted) StatusTone.Ok else StatusTone.Warn)
-                                Icon(Icons.Rounded.MoreHoriz, "更多", Modifier.size(32.dp).clip(CircleShape).clickable { menu = r }.padding(6.dp), tint = c.secondary)
+                                Icon(Icons.Rounded.MoreHoriz, "更多", Modifier.size(32.dp).clip(CircleShape).pressClick(label = "更多：${r.name}") { menu = r }.padding(6.dp), tint = c.secondary)
                             }
                         }
                     }

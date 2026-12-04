@@ -1,4 +1,4 @@
-﻿package app.iduanju.ui.player
+package app.iduanju.ui.player
 
 import android.app.Activity
 import android.view.KeyEvent as AndroidKeyEvent
@@ -119,17 +119,21 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     // First-frame handoff never outlives two seconds.
     LaunchedEffect(session.handoff) { if (session.handoff != null) { delay(2_000); session.handoff = null } }
     val scrubbing by remember { derivedStateOf { seekPreview.active } }
-    LaunchedEffect(ui.showChrome, session.playing, ui.panel, scrubbing, ui.channelDrawer) {
-        if (ui.showChrome && session.playing && ui.panel == null && !scrubbing && !ui.channelDrawer && !(BuildConfig.DEBUG && UiEvidence.keepChrome)) { delay(4_000); ui.showChrome = false }
+    // TV（WebHTV 行为）：控制栏由用户呼出 / 返回键关闭，不自动收起；自动隐藏只属于手机 / 平板。
+    val isTv = LocalTvMode.current
+    val tvChromeHeld = isTv || ui.panel != null || scrubbing || ui.channelDrawer || !session.playing ||
+        (BuildConfig.DEBUG && UiEvidence.keepChrome)
+    LaunchedEffect(ui.showChrome, tvChromeHeld, session.playing) {
+        if (ui.showChrome && !tvChromeHeld) { delay(4_000); if (!tvChromeHeld) ui.showChrome = false }
     }
     // Leaving landscape closes the drawer; the panel takes over in portrait.
     LaunchedEffect(dims.landscape) { if (!dims.landscape) ui.channelDrawer = false }
 
     val padCapable = !inPip && dims.tablet && dims.landscape && metrics.widthDp >= 840 && !session.channelList && isPortraitMedia(session) && session.detail != null
-    // TV：焦点钉在播放器根节点上，方向键才会进下面的 onKeyEvent；控制栏收起 / 面板关闭后把焦点收回根节点。
-    val isTv = LocalTvMode.current
     val rootFocus = remember { FocusRequester() }
     val menuControlFocus = remember { FocusRequester() }
+    // TV：MENU 键再次呼出控制栏时，不重复请求首焦点，避免用户正在操作菜单时被拉回第一项。
+    var menuPulseSeen by remember { mutableStateOf(0) }
     LaunchedEffect(isTv) {
         if (isTv) {
             ui.locked = false
@@ -142,15 +146,17 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     }
     // 直播按菜单键呼出控制栏：焦点若在刚关闭的面板里会被带走，这里钉回根节点，方向键即可走进控制条。
     LaunchedEffect(ui.tvMenuPulse) {
-        if (isTv && ui.tvMenuPulse > 0) {
+        if (isTv && ui.tvMenuPulse > menuPulseSeen) {
             delay(120)
+            ui.showChrome = true
             runCatching { menuControlFocus.requestFocus() }
+            menuPulseSeen = ui.tvMenuPulse
         }
     }
     Row(
         Modifier.fillMaxSize().background(Color.Black)
             // 电视遥控按键（onKeyEvent 在焦点链末端，不抢控制栏内部按钮的焦点导航）。
-            .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui) else false }
+            .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui, onBack) else false }
             .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
     ) {
         PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip.enter() }, onSwitchSeries, menuControlFocus, {
@@ -178,7 +184,7 @@ private val TV_DPAD_KEYS = setOf(
     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A,
 )
 
-private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Boolean {
+private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onBack: () -> Unit = {}): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
     val nativeCode = (e.nativeKeyEvent as AndroidKeyEvent).keyCode
@@ -252,6 +258,15 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi): Bo
             if (!session.live) session.prev()
             return true
         }
+        AndroidKeyEvent.KEYCODE_BACK -> {
+            // WebHTV：控制栏或面板显示时，返回键先收界面；隐藏时才退出播放。
+            when {
+                ui.panel != null -> { ui.panel = null; return true }
+                ui.channelDrawer -> { ui.channelDrawer = false; return true }
+                ui.showChrome -> { ui.showChrome = false; ui.panel = null; return true }
+                else -> { onBack(); return true }
+            }
+        }
         else -> return false
     }
 }
@@ -297,16 +312,13 @@ private fun PlayerStage(
             if (!ui.locked && ui.panel != PlayerPanel.Danmaku) BottomConsole(
                 session, ui, dims, label, chromeOn, seekPreview, backdrop, alpha,
                 // A tablet held in landscape has nothing to exit; only offer the toggle where it can act.
-                canToggleOrientation = !(dims.tablet && dims.landscape && ui.manualLandscape != true),
+                // TV 没有横竖屏切换：不显示手机式全屏/旋转控件。
+                canToggleOrientation = !isTv && !(dims.tablet && dims.landscape && ui.manualLandscape != true),
                 onOrientation = { setLandscape(activity, ui, !dims.landscape) },
                 modifier = Modifier.align(Alignment.BottomCenter),
                 tvMenuFocus = if (isTv) menuControlFocus else null,
             )
-            // TV 右侧竖排图标（FongMi：ⓘ / 锁 / 弹幕 / 收藏）。
-            if (isTv && !ui.locked) TvSideRail(
-                session, ui, chromeOn,
-                Modifier.align(Alignment.CenterEnd).padding(end = 26.dp).graphicsLayer { this.alpha = fade.value },
-            )
+            // TV 播放操作统一收敛到底部 WebHTV 风格控制区，避免手机式侧栏形成第二套焦点域。
         }
         // 锁屏后只保留一个可聚焦的解锁入口，避免遥控在隐藏控件里找不到焦点。
         val unlockFocus = remember { FocusRequester() }
@@ -324,7 +336,8 @@ private fun PlayerStage(
             }
         }
         val ready = session.status.isEmpty() && session.error == null && session.firstFrame
-        if (session.live || isTv) {
+        // TV：中央手机式 ±10s 圆形按钮组不渲染；遥控用左右键快进快退、底部菜单播放暂停。
+        if (session.live) {
             CenterTransport(session, dims, ui.showChrome && (ready || isTv) && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
                 backdrop, Modifier.align(Alignment.Center))
         }

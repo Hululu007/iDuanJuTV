@@ -7,7 +7,7 @@ import org.junit.Test
  * 数据备份与迁移契约（参考手机版 AppBackup）：
  * - 容器与手机版互通：`IDJB` + 0x01 + raw deflate，magic `idjbackup-v1`；
  * - 覆盖插件包（含 cookies）、TVBox、历史 / 收藏 / 采集站 / 订阅 / 账号；
- * - 电视端主入口是局域网扫码（手机上传即恢复 / 扫码下载），视频端也有文件导入导出；
+ * - 用户界面只保留 WebDAV 多端同步；底层备份容器继续作为 WebDAV 载荷；
  * - 恢复合并后必须刷新内存态，不要求重启。
  */
 class TvBackupContractTest {
@@ -72,17 +72,37 @@ class TvBackupContractTest {
     }
 
     @Test
-    fun profileExposesBackupActions() {
+    fun profileExposesOnlyWebDavSync() {
         assertTrue(profile.contains("GroupItem(\"数据备份与迁移\")"))
-        // 1.6.54：对齐手机版三行——WebDAV 多端同步 / 导出完整备份 / 从备份文件恢复；
-        // 局域网导入导出不再是主入口（文件与 LocalServer 实现保留，供回归使用）。
         assertTrue(profile.contains("WebDAV 多端同步"))
+        assertTrue(!profile.contains("导出完整备份（.idjbackup）"))
+        assertTrue(!profile.contains("从备份文件恢复"))
+        assertTrue(!profile.contains("ActivityResultContracts.CreateDocument"))
+        assertTrue(!profile.contains("ActivityResultContracts.OpenDocument"))
         val webdavScreen = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/WebDAVSyncScreen.kt")
         assertTrue(webdavScreen.contains("SettingsPage(\"WebDAV 多端同步\""))
         assertTrue(webdavScreen.contains("sync.syncNow()"))
         assertTrue(webdavScreen.contains("sync.pushOnly()"))
         assertTrue(webdavScreen.contains("sync.pullOnly()"))
         assertTrue(webdavScreen.contains("sync.testConnection()"))
+        assertTrue(webdavScreen.contains("focusRequester(serverFocus)"))
+        // TV：地址 / 账号 / 密码 / 目录四项改走扫码导入，扫码行必须进焦点链且推送后自动关闭。
+        assertTrue(webdavScreen.contains("扫码填写服务器配置"))
+        // 遥控版只保留一个服务器配置入口，不再显示快捷服务，减少焦点节点和分支。
+        assertTrue(!webdavScreen.contains("常用服务快捷填充"))
+        assertTrue(!webdavScreen.contains("坚果云 WebDAV"))
+        assertTrue(!webdavScreen.contains("Alist / OpenList / NAS"))
+        assertTrue(webdavScreen.contains("qr = QrImportServer(") || webdavScreen.contains("qr = QrImportServer(\r\n"))
+        assertTrue(webdavScreen.contains("\"WebDAV "))
+        assertTrue(webdavScreen.contains("prefill = qrPrefill"))
+        assertTrue(webdavScreen.contains("qr = null"))
+        assertTrue("返回键与服务器配置不能共用请求器", webdavScreen.contains("tvBackFocus = backFocus") && webdavScreen.contains("tvBackDown = serverFocus"))
+        assertTrue("部分盒子按 DPAD 导航局部识别", webdavScreen.contains("configuration.navigation == Configuration.NAVIGATION_DPAD"))
+        assertTrue("扫码窗口关闭后恢复服务器配置焦点", webdavScreen.contains("LaunchedEffect(remoteWebDav, qr)"))
+        assertTrue("未配置时底部焦点不得指向未组合的 pullFocus", webdavScreen.contains("down = if (sync.isConfigured) clearFocus else testFocus"))
+        assertTrue(webdavScreen.contains("focusRequester = clearFocus"))
+        // 立即同步按钮改用组件参数传焦点（GlassButton(focusRequester = …)），不再把规则写在控件外。
+        assertTrue(webdavScreen.contains("focusRequester = syncNowFocus"))
         val webdav = TvRepo.read("android/app/src/main/java/app/iduanju/data/WebDAVSync.kt")
         assertTrue(webdav.contains("const val SYNC_FILE_NAME = \"sync.idjbackup\""))
         assertTrue(webdav.contains("AppBackup.restore(ctx, remote.body)"))
@@ -90,10 +110,6 @@ class TvBackupContractTest {
         val app = TvRepo.read("android/app/src/main/java/app/iduanju/IdjApp.kt")
         assertTrue("未配置时不得拉起 WebDAV 自动同步", app.contains("WebDAVSync.autoEnabled(this)"))
         assertTrue(app.contains("scheduleWebDavAutoSync()"))
-        assertTrue(profile.contains("导出完整备份（.idjbackup）"))
-        assertTrue(profile.contains("从备份文件恢复"))
-        assertTrue(profile.contains("ActivityResultContracts.CreateDocument"))
-        assertTrue(profile.contains("ActivityResultContracts.OpenDocument"))
     }
 
     @Test

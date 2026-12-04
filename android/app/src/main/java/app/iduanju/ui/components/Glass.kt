@@ -20,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -508,16 +511,16 @@ fun GlassTabBar(
                 // Right Liquid Glass Capsule: circular Search button (t -> 0) morphing into full Liquid Glass Search Input Bar (t -> 1)
                 if (hasSearch) {
                     val searchQuery = searchDockState?.query.orEmpty()
-                    Box(
-                        Modifier
-                            .width(rightW)
-                            .height(circleSize)
-                            .glassSurface(shape = PillShape, backdrop = backdrop, shadowRadius = 18.dp, activeOverlay = if (searchSelected) c.accent.copy(alpha = if (c.dark) 0.06f else 0.04f) else Color.Transparent)
-                            .clickable {
-                                if (!searchSelected) onSearch?.invoke() else searchDockState?.isTyping = true
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
+                            Box(
+                                Modifier
+                                    .width(rightW)
+                                    .height(circleSize)
+                                    .glassSurface(shape = PillShape, backdrop = backdrop, shadowRadius = 18.dp, activeOverlay = if (searchSelected) c.accent.copy(alpha = if (c.dark) 0.06f else 0.04f) else Color.Transparent)
+                                    .clickable {
+                                        if (!searchSelected) onSearch?.invoke() else searchDockState?.isTyping = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
                         if (t < 0.38f && !searchSelected) {
                             val iconAlpha = (1f - t / 0.38f).coerceIn(0f, 1f)
                             Box(Modifier.graphicsLayer { alpha = iconAlpha }, contentAlignment = Alignment.Center) {
@@ -589,6 +592,9 @@ fun GlassNavigationRail(
 ) {
     val c = IdjThemeColors
     val liquid = GlassStylePref.style == GlassStyle.LIQUID
+    // TV：每个主导航项一个稳定请求器，显式串起上下链；避免依赖设备厂商的空间焦点算法。
+    val itemKey = items.joinToString("|") { it.first }
+    val itemFocus = remember(itemKey) { List(items.size) { FocusRequester() } }
     Column(
         modifier
             .width(84.dp)
@@ -631,8 +637,12 @@ fun GlassNavigationRail(
                         .fillMaxWidth()
                         .height(60.dp)
                         .clip(RoundedCornerShape(18.dp))
+                        .then(if (LocalTvMode.current) Modifier.focusRequester(itemFocus[i]).focusProperties {
+                            if (i > 0) up = itemFocus[i - 1]
+                            if (i < itemFocus.lastIndex) down = itemFocus[i + 1]
+                        } else Modifier)
                         .tvFocusHighlight(scale = 1.02f, radius = 18.dp)
-                        .clickable { onSelect(i) },
+                        .tvRemoteClick(onClick = { onSelect(i) }),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

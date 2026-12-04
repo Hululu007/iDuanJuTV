@@ -192,11 +192,8 @@ internal fun LinkRow(
     val tvModifier = if (isTv) Modifier.padding(horizontal = 8.dp, vertical = 4.dp).clip(CircleShape) else Modifier
     Row(Modifier.fillMaxWidth().then(tvModifier)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-        .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {
-            if (focusUp != null) up = focusUp
-            if (focusDown != null) down = focusDown
-        } else Modifier)
-        .rowClick(onClick = onClick)
+        // 方向规则必须写在 focusable 之前；rowClick → tvRemoteClick 会在内部创建焦点节点。
+        .rowClick(focusUp = focusUp, focusDown = focusDown, onClick = onClick)
         .onFocusChanged { if (isTv && it.isFocused) onTvFocus?.invoke() }
         .heightIn(min = if (isTv) 56.dp else 50.dp)
         .padding(horizontal = if (isTv) 18.dp else 14.dp, vertical = if (isTv) 14.dp else 12.dp),
@@ -225,6 +222,7 @@ internal fun SwitchRow(
     Row(
         Modifier.fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            // 方向规则必须在焦点节点之前：toggleable 自带 focusable，写在其后的 focusProperties 会落空。
             .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {
                 if (focusUp != null) up = focusUp
                 if (focusDown != null) down = focusDown

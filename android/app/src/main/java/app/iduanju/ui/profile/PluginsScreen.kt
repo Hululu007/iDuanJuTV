@@ -311,9 +311,8 @@ fun PluginsScreen(onBack: () -> Unit) {
                                     Text(s.name.ifEmpty { s.url }, color = c.text, fontSize = if (isTv) 18.sp else 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(s.error ?: s.url, color = if (s.error == null) c.secondary else c.accentWarm, fontSize = if (isTv) 13.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                PlainIconButton(Icons.Outlined.Delete, "删除订阅", modifier = if (isTv && deleteFocus != null) Modifier.focusRequester(deleteFocus).focusProperties {
-                                    up = tvBack
-                                } else Modifier, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
+                                PlainIconButton(Icons.Outlined.Delete, "删除订阅", modifier = if (isTv && deleteFocus != null) Modifier.focusRequester(deleteFocus) else Modifier,
+                                    focusUp = tvBack.takeIf { isTv && deleteFocus != null }, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
                             }
                             if (s.plugins.none { (it.adult != true || adult) && store.entryVisible(it.type, it.name, it.id) } &&
                                 s.cms.none { it.adult != true || adult }) {
@@ -562,8 +561,8 @@ private fun InputDialog(
                 fieldModifier = if (isTv) Modifier.focusRequester(inputFocus).focusProperties { up = addFocus; down = scanFocus } else Modifier,
             )
             if (isTv) PlainIconButton(
-                Icons.Outlined.QrCodeScanner, "扫码导入", modifier = Modifier.focusRequester(scanFocus)
-                    .focusProperties { up = inputFocus; down = cancelFocus }, iconSize = 26.dp, onClick = onScan,
+                Icons.Outlined.QrCodeScanner, "扫码导入", modifier = Modifier.focusRequester(scanFocus),
+                focusUp = inputFocus, focusDown = cancelFocus, iconSize = 26.dp, onClick = onScan,
             )
         }
     })

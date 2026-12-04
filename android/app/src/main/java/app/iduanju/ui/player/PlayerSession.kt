@@ -268,6 +268,21 @@ class PlayerSession internal constructor(
         if (!queued) player.release()
     }
 
+    /**
+     * Activity 退后台：保存进度、暂停并 stop，释放 MediaCodec 与大块视频缓冲；保留 MediaSource，
+     * 返回后用户按播放时 [togglePlay] 会重新 prepare 并回到保存位置。画中画由 Activity 排除。
+     */
+    internal fun stopForBackground() {
+        if (current !== this) return
+        recordProgress(force = true)
+        val pos = runCatching { player.currentPosition }.getOrDefault(clock.pos).coerceAtLeast(0L)
+        if (!live) startedAt = pos
+        player.pause()
+        player.stop()
+        firstFrame = false
+        buffering = false
+    }
+
     /** The queue owner published a new chapter / state. */
     internal fun onQueue(q: VideoQueueSession) {
         queue = q
@@ -946,13 +961,25 @@ class PlayerSession internal constructor(
         }
     }
 
-    private companion object {
+    companion object {
         /** Started last: while one screen fades into the next, both sessions are there for a moment. */
-        var current: PlayerSession? = null
+        private var current: PlayerSession? = null
         const val MIN_FIRST_FRAME_MS = 2_000L
         const val FIRST_FRAME_MS = 8_000L
         const val LIVE_FIRST_FRAME_MS = 6_000L
         const val LAST_CHANCE_MS = 17_000L
         const val MAX_AUTO_SWITCHES = 3
+        /** 全局生命周期入口，不保留 Activity 引用。 */
+        fun pauseForBackground() { current?.stopForBackground() }
+        fun onMemoryPressure(level: Int) {
+            val s = current ?: return
+            s.prefetchJob?.cancel()
+            s.watchJob?.cancel()
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) s.stopForBackground()
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+                s.seekExtractor.release()
+                EpisodeCache.abandon(null)
+            }
+        }
     }
 }

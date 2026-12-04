@@ -46,7 +46,7 @@
 |---|---|
 | applicationId / namespace | `app.iduanju` |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
-| versionCode / versionName | 1654 / `1.6.54-android` |
+| versionCode / versionName | 1655 / `1.6.55-android` |
 | Java / Kotlin JVM target | app 17；core 用 `jvmToolchain(21)` |
 
 ### 两种 flavor（同一 source set 二选一）
@@ -288,9 +288,40 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
   - `androidPrefsBase64`：仅 `idj` / `library` 的白名单标量，`*.updatedAt` 取最大值，插件索引 / 订阅 / 采集站等结构化键由各自模块合并。
 - 收藏导出必须写真实 `updatedAtMs`（`favorites` 的 `Triple(title, cover, at)` 第三项），写成 `0` 会让恢复时被本机旧记录压制。
 - 恢复一律合并，不整包覆盖：插件按目录重建索引并保留本机 `enabled`；TVBox repo 按 id 合并；历史 / 收藏按时间取新；恢复结束调用 `library.reloadFromPrefs()`、`plugins.reloadFromDisk()`、`tvboxOrNull.reloadForBackup()`，无需重启。
-- 电视入口优先局域网（`data/BackupTransfer.kt` + `ui/profile/BackupTransferDialog.kt`）：
-  - 导入：电视显示二维码，手机网页选择文件后原样 POST；收到即恢复、自动关闭窗口；
-  - 导出：手机网页直接下载电视生成的备份；文件流关闭后同样自动关闭电视窗口；
-  - 一次性 token、仅对话框打开期间监听、关闭即 `stop()`；局域网正文上限 4MB（与 `LocalServer` 非 loopback 一致），单插件 bundle 2MB。
-- `我的 → 数据备份与迁移` 同时保留 SAF「导出到文件 / 从备份文件恢复」，供有文件管理器的设备使用。
-- 新增契约测试：`TvPluginAccountContractTest`、`TvBackupContractTest`；`TvPluginAccountContractTest` 同时钉住「账号行整行可聚焦、登录对话框不跨组抢焦点」。
+- `我的 → 数据备份与迁移` 的用户入口只保留 `WebDAV 多端同步`；不显示局域网扫码、SAF 导出或文件恢复，底层 `AppBackup` 格式仍作为 WebDAV 同步载荷使用。
+- WebDAV 页面进入后遥控首焦点落在「扫码填写服务器配置」行（`serverFocus`）；返回键使用独立 `backFocus`，禁止同一个 `FocusRequester` 同时绑定返回键和配置行。手机 / 平板仍渲染四个 `GlassTextField`（地址 / 账号 / 密码 / 目录）。
+- WebDAV 页面局部遥控判定为 `LocalTvMode || navigation == NAVIGATION_DPAD || isTelevision(context)`，只通过本页 `CompositionLocalProvider` 生效；用于兼容没有正确上报 `uiMode/LEANBACK` 的盒子，不改变其他页面的遥控模式和焦点。
+- TV 无软键盘，四个输入框不参与焦点链：地址 / 账号 / 密码 / 目录合并为一次扫码导入（`QrImportServer(title = "WebDAV 配置", hint = ..., textPlaceholder = "服务器地址|账号|密码|远程目录")`），与 TVBox 配置、idj1 插件订阅导入共用 `QrImportServer` / `QrImportDialog`。
+- 扫码推送内容按 `|` 分割为 `服务器地址|账号|密码|远程目录`（第 4 段可空）；三段以上且前三段非空才写入，随后 `saveConfig()` 并立即关闭扫码窗口，电视端不再要求二次确认；格式不符保留窗口并在电视端提示，手机可直接重推。
+- 删除「常用服务快捷填充」整组（坚果云 / Alist / OpenList / NAS）；WebDAV 页面只有一个服务器配置入口，所有服务统一扫码填写完整 `服务器地址|账号|密码|远程目录`。
+- 遥控焦点链：返回 → 扫码填写服务器配置 → 自动多端同步 → 立即同步 → 测试 / 仅上传 / 仅拉取 → 清除配置（仅已配置时组合）。扫码弹窗关闭或推送成功后，`LaunchedEffect(remoteWebDav, qr)` 将焦点恢复到服务器配置行。
+- 预填通过二维码 URL 的 `prefill` 参数传给手机页（`QrImportServer.start(prefill)` → `/qr?token=…&prefill=…`），页面同时回填地址框与 textarea 并做 HTML 转义。
+- TV 次要动作（测试并保存 / 仅上传 / 仅拉取）合成一条横向焦点带：整条一个焦点目标（`testFocus`），左右键在组内切换、确认键执行、上下键回「立即同步」或去「清除配置」；这是为了避免焦点掉进 `GlassButton` 内部节点。
+- 焦点节点约束（踩过的坑）：`tvFocusHighlight()` 只观察并绘制高亮，禁止创建 `focusTarget()` / `focusable()`；真正的焦点节点只能由交互控件创建一次，否则会出现不可见的双焦点节点。
+- 方向规则必须写在焦点节点之前：`focusProperties { up/down/left/right }` 向下层搜索焦点节点，写在 `clickable` / `focusable` / `toggleable` / `tvRemoteClick` 之后就落空。`rowClick` / `tvRemoteClick` / `GlassButton` / `PlainIconButton` / `GlassSlider` 都改成通过参数接收 `focusUp/focusDown/focusLeft/focusRight`，由组件内部排在焦点节点之前组合；新增控件若需要方向规则，一律走这条路，不要在调用方控件外拼 `focusProperties`。
+- `GlassButton` 的焦点参数放在 `shape` 之后、`onClick` 之前且全部具名传；`tone` / `size` / `onClick` 仍保持位置参数兼容，新增参数时不得插到位置参数之前。
+- TV 焦点带（如 WebDAV 的测试 / 仅上传 / 仅拉取）：整条 `Row` 是唯一焦点目标（`focusRequester` + `focusProperties` + `clip` + `tvFocusHighlight` + `focusable()`），左右键切换内部索引，确认键执行；子按钮 `focusableInTv = false`，只负责外观与触摸点击。
+- `QrImportServer` 的 `title` / `hint` / `textPlaceholder` / `rows` 均有默认值，TVBox 与插件订阅调用点不需要改签名。
+- 焦点链只在本页已组合控件之间连接；`清除 WebDAV 配置` 仅在 `sync.isConfigured` 为真时组合，其他按钮不强制向未组合的清除项跳转。
+- 新增契约测试：`TvPluginAccountContractTest`、`TvBackupContractTest`（含 TV 扫码填写 WebDAV 配置的断言）；`TvPluginAccountContractTest` 同时钉住「账号行整行可聚焦、登录对话框不跨组抢焦点」。
+
+### 8.14 TV 全局遥控焦点约束
+
+- `tvFocusHighlight()` **只观察并绘制**焦点，不得调用 `focusTarget()` / `focusable()`；创建额外焦点节点会让导航项产生双焦点，表现为「我的」/ TVBox 到不了、焦点不可见或方向键停住。真正的焦点节点只能由 `tvRemoteClick`、`clickable`、`toggleable`、`selectable` 或调用点显式 `focusable()` 创建一次。
+- Modifier 顺序固定为：`focusRequester` → `focusProperties` → `tvFocusHighlight` → `focusable/clickable/toggleable`。`GlassTextField` 必须是 `fieldModifier.then(tvFocusHighlight().focusable())`，不得把 `fieldModifier` 放到 `focusable()` 后面。
+- TV 左侧主导航 `GlassNavigationRail` 为每个项目创建一个 `FocusRequester`，显式 `up/down` 串起 `首页 → 搜索 → TVBox（有配置时）→ 我的`，确认键统一走 `tvRemoteClick`，不依赖盒子厂商的空间焦点算法。
+- 「我的」进入后首焦点仍落在首屏「插件」；扩展与插件组内显式连接 `插件 → TVBox 配置 → 片源管理`。TVBox 配置页进入后首焦点落在「扫码导入」，链为 `返回 ↕ 扫码导入 ↔ 本地文件`；扫码窗口关闭或手机推送自动关闭后，焦点恢复到「扫码导入」。
+- TV 可见交互不得直接使用裸 `.clickable`；卡片/行/演员/频道使用 `pressClick`、`rowClick`、`tvRemoteClick` 或已有 TV 组件。纯触摸遮罩用 `pointerInput`，不要创建遥控焦点节点。
+- 焦点契约测试：`TvFocusContractTest` 钉住「高亮不创建焦点节点、输入框顺序、主导航显式链」；`TvDetailFocusQrContractTest` 钉住 TVBox 扫码首焦点及关闭后恢复。
+
+### 8.13 TV 播放控制菜单
+
+- TV 模式使用 `ui/player/PlayerTv.kt` 的 WebHTV 式底部控制区；手机 / 平板继续使用 `PlayerChrome.kt` 原布局。
+- 菜单是单一横向遥控焦点域，操作条位于进度条上方并可水平滚动；`MENU` 或控制栏隐藏时按 OK 会显示菜单并将焦点请求到第一个可用操作项。
+- 点播操作顺序以 WebHTV 为基准：下一集、上一集、选集、重置、线路、播放器、播放参数、倍速、画面、音轨字幕、弹幕、跳过片头；按当前内容能力动态隐藏不适用项。
+- 直播操作顺序以 WebHTV 为基准：配置、直播源、节目单、播放器、播放参数、倍速、线路、画面、音轨字幕、换源。
+- 项目没有独立运行时能力的 WebHTV 项（如解码器切换、反转、跨类、循环）不得绑定到画面缩放等无关动作；未实现前不显示。
+- TV 不组合手机式右侧竖排菜单，避免产生第二个播放焦点域；锁屏仍保留专用解锁焦点。
+- TV 点播不渲染 `CenterTransport`：中央手机式「后退 10 秒 / 播放 / 前进 10 秒」圆钮组只在直播（`if (session.live)`）组合；点播快进快退走遥控左右键与底部菜单，避免电视上出现手机式悬浮按钮。
+- 直播保留 `CenterTransport` 的上一台 / 暂停 / 下一台，因为这是直播真实能力。
+- 播放解析中的 `解析播放列表…` 提示属于播放状态反馈，不属于手机式控件，TV 保留。
