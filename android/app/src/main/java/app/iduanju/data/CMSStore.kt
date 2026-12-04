@@ -47,5 +47,22 @@ class CMSStore(ctx: Context) {
         sites[i] = sites[i].copy(categories = cats); save()
     }
 
+    /** 备份恢复：按 key 覆盖合并，已有分类缓存为空时保留本机分类。 */
+    fun mergeSites(incoming: List<CMSSite>): Int {
+        if (incoming.isEmpty()) return 0
+        var n = 0
+        for (s in incoming) {
+            if (s.key.isEmpty() || s.api.isEmpty()) continue
+            val i = sites.indexOfFirst { it.key == s.key }
+            if (i < 0) { sites.add(s); n++ } else {
+                val cur = sites[i]
+                sites[i] = s.copy(categories = s.categories.ifEmpty { cur.categories })
+                n++
+            }
+        }
+        if (n > 0) save()
+        return n
+    }
+
     companion object { const val KEY = "stv.cms.sites" }
 }

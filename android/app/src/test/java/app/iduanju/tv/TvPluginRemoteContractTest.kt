@@ -68,16 +68,20 @@ class TvPluginRemoteContractTest {
     }
 
     @Test
-    fun pluginPage_hasExplicitFiveItemFocusLoop() {
+    fun pluginPage_hasGroupScopedFocusChain() {
         assertTrue(plugins.contains("tvBack = remember { FocusRequester() }"))
         assertTrue(plugins.contains("tvUrl = remember { FocusRequester() }"))
         assertTrue(plugins.contains("tvFile = remember { FocusRequester() }"))
         assertTrue(plugins.contains("tvRefresh = remember { FocusRequester() }"))
+        assertTrue(plugins.contains("tvReload = remember { FocusRequester() }"))
         assertTrue(plugins.contains("tvSubscription = remember { FocusRequester() }"))
-        assertTrue(plugins.contains("focusDown = if (isTv) tvDown(tvUrl) else null"))
-        assertTrue(plugins.contains("focusDown = if (isTv) tvRefresh else null"))
-        assertTrue(plugins.contains("focusDown = if (isTv) tvDown(tvRefresh) else null"))
-        assertTrue(plugins.contains("focusDown = if (isTv) tvBack else null"))
+        assertTrue(plugins.contains("tvCmsAdd = remember { FocusRequester() }"))
+        assertTrue("同组内的添加动作串成一条链", plugins.contains("val tvAddChain = remember { listOf(tvUrl, tvFile, tvRefresh, tvReload) }"))
+        assertTrue(plugins.contains("chainNeighbor(tvAddChain, tvUrl, +1)"))
+        assertTrue(plugins.contains("chainNeighbor(tvAddChain, tvRefresh, +1)"))
+        assertTrue("跨分组不得使用全局环形链", !plugins.contains("tvFocusChain"))
+        assertTrue("初始焦点直接进入第一个可操作项", plugins.contains("tvInitialFocus = if (isTv) tvFirst else null"))
+        assertTrue("返回键不显式指向列表末尾", plugins.contains("tvBackUp = null, tvBackDown = null"))
         assertTrue("订阅删除按钮必须加入焦点图", plugins.contains("val deleteFocus = subscriptionFocus[deleteKey]"))
         assertTrue("订阅全部安装必须加入焦点图", plugins.contains("val allFocus = subscriptionFocus"))
         assertTrue("每条订阅插件安装项必须有焦点请求器", plugins.contains("val focus = subscriptionFocus"))
@@ -105,17 +109,18 @@ class TvPluginRemoteContractTest {
         assertTrue("添加动作 TV 焦点", input.contains("focusRequester = if (isTv) addFocus else null"))
         assertTrue("回填后焦点直接进入添加确认", input.contains("if (initialText.isNotBlank()) addFocus else inputFocus"))
         assertTrue("TV 扫码复用 TVBox 局域网推送服务器", plugins.contains("qrImport = QrImportServer()"))
-        assertTrue("扫码地址回填到原输入框", plugins.contains("scannedUrl = value"))
         assertTrue("只有 TV 显示扫码", input.contains("if (isTv) PlainIconButton"))
         assertTrue("TV 粘贴插件入口隐藏", plugins.contains("if (!isTv) {"))
-        assertTrue("CMS URL 也提供 TV 扫码", plugins.contains("scannedApi = value"))
+        assertTrue("推送后立即关闭扫码窗口", plugins.contains("qrImport = null; qrReturnDialog = null; qrNotice = null"))
+        assertTrue("推送后自动执行导入", plugins.contains("run { describe(store.interpret(value)) }"))
+        assertTrue("推送到的采集接口地址直接添加", plugins.contains("cms.add(host, value, false)"))
     }
 
     @Test
     fun subscriptionActions_areSeparateSingleClickTargets() {
         val source = plugins
         assertTrue("删除订阅按钮可聚焦", source.contains("Modifier.focusRequester(deleteFocus).focusProperties"))
-        assertTrue("全部安装动作可聚焦", source.contains("Modifier.focusRequester(allFocus).focusProperties"))
+        assertTrue("全部安装动作可聚焦", source.contains("Modifier.focusRequester(allFocus)"))
         assertTrue("安装条目使用焦点请求器", source.contains("focusRequester = if (isTv && action != null) focus else null"))
         val entry = TvRepo.methodBody(source, "private fun EntryRow(")
         assertTrue("TV 行使用单一点击入口", entry.contains(".rowClick(onClick = onAction)"))

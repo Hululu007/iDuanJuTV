@@ -75,8 +75,41 @@ class LibraryStore(ctx: Context) {
     fun removeProgress(sid: String) { history.removeAll { it.seriesId == sid }; save() }
     fun isFavorite(sid: String) = favorites.containsKey(sid)
     fun toggleFavorite(sid: String, title: String, cover: String) {
-        if (favorites.remove(sid) == null) favorites[sid] = Triple(title, cover, System.currentTimeMillis())
+        val nowFavorite = favorites.remove(sid) == null
+        if (nowFavorite) favorites[sid] = Triple(title, cover, System.currentTimeMillis())
         save()
+        // 已登录片源插件：把收藏状态同步到站点（节流 / 失败只写日志，不影响本地）。
+        app.iduanju.core.plugin.PluginVideo.parseSid(sid)?.let { (pid, rawSid) ->
+            runCatching { app.iduanju.IdjApp.instance.pluginAccounts.syncFavoriteAsync(pid, rawSid, nowFavorite) }
+        }
+    }
+
+    /** 云端观看历史合并：同一 seriesId 取 updatedAt 更新的一条，最多保留 200 条。 */
+    fun mergeCloudWatchHistory(incoming: List<WatchProgress>) {
+        if (incoming.isEmpty()) return
+        val byId = LinkedHashMap<String, WatchProgress>()
+        for (p in history) byId[p.seriesId] = p
+        for (p in incoming) {
+            val cur = byId[p.seriesId]
+            if (cur == null || p.updatedAt > cur.updatedAt) byId[p.seriesId] = p
+        }
+        history.clear()
+        history.addAll(byId.values.sortedByDescending { it.updatedAt }.take(200))
+        save()
+    }
+
+    /** 云端收藏合并：同一 sid 取时间更新的一条。 */
+    fun mergeCloudFavorites(incoming: List<Triple<String, Pair<String, String>, Long>>) {
+        if (incoming.isEmpty()) return
+        var changed = false
+        for ((sid, pair, at) in incoming) {
+            val cur = favorites[sid]
+            if (cur == null || at > cur.third) {
+                favorites[sid] = Triple(pair.first, pair.second, at)
+                changed = true
+            }
+        }
+        if (changed) save()
     }
 
     // ── per-series playback choices ─────────────────────────────────────────────────────────────────────
@@ -111,6 +144,40 @@ class LibraryStore(ctx: Context) {
             val f = JSONObject()
             fav.forEach { (k, v) -> f.put(k, JSONObject().put("title", v.first).put("cover", v.second).put("at", v.third)) }
             sp.edit().putString("history", a.toString()).putString("fav", f.toString()).apply()
+        }
+    }
+
+    /** 立即落盘（备份 / 迁移前调用），跳过 120ms 防抖。 */
+    fun flush() {
+        pendingSave?.cancel()
+        val a = JSONArray()
+        history.forEach {
+            a.put(JSONObject().put("sid", it.seriesId).put("title", it.title).put("cover", it.cover).put("idx", it.episodeIndex)
+                .put("ep", it.episodeNumber).put("sec", it.seconds).put("dur", it.duration).put("at", it.updatedAt)
+                .put("epTitle", it.episodeTitle).put("epGroup", it.episodeGroup))
+        }
+        val f = JSONObject()
+        favorites.forEach { (k, v) -> f.put(k, JSONObject().put("title", v.first).put("cover", v.second).put("at", v.third)) }
+        sp.edit().putString("history", a.toString()).putString("fav", f.toString())
+            .putString("search", JSONArray(searchHistory.toList()).toString()).apply()
+    }
+
+    /** 从磁盘重新读取历史 / 收藏 / 搜索（备份恢复后调用）。 */
+    fun reloadFromPrefs() {
+        runCatching {
+            history.clear()
+            val a = JSONArray(sp.getString("history", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let {
+                history.add(WatchProgress(it.getString("sid"), it.optString("title"), it.optString("cover"), it.optInt("idx"),
+                    it.optInt("ep", 1), it.optDouble("sec", 0.0), it.optDouble("dur", 0.0), it.optLong("at"),
+                    it.optString("epTitle"), it.optString("epGroup")))
+            }
+            favorites.clear()
+            val f = JSONObject(sp.getString("fav", "{}"))
+            f.keys().forEach { k -> f.getJSONObject(k).let { favorites[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
+            searchHistory.clear()
+            val s = JSONArray(sp.getString("search", "[]"))
+            for (i in 0 until s.length()) searchHistory.add(s.getString(i))
         }
     }
 }

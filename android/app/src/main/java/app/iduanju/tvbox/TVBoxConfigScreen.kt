@@ -51,6 +51,7 @@ import app.iduanju.ui.components.ChipRow
 import app.iduanju.ui.components.DSNavBar
 import app.iduanju.ui.components.DSPage
 import app.iduanju.ui.components.DSStatus
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.MiniButton
 import app.iduanju.ui.components.PillButton
 import app.iduanju.ui.components.PillTone
@@ -73,6 +74,7 @@ private class DepotPick(val depot: DepotRecord, /** The persisted depot entries 
 @Composable
 fun TVBoxConfigScreen(onBack: () -> Unit) {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     val store = IdjApp.instance.tvbox
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
@@ -131,7 +133,8 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                             PillButton(if (busy != null) "…" else "导入", small = true, enabled = busy == null && url.isNotBlank(), onClick = submit)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CapsuleButton("粘贴内容", Icons.Rounded.ContentPaste) { pasting = true }
+                            // 电视遥控没法调出系统输入法粘贴：该入口只在手机 / 平板显示。
+                            if (!isTv) CapsuleButton("粘贴内容", Icons.Rounded.ContentPaste) { pasting = true }
                             CapsuleButton("扫码导入", Icons.Rounded.QrCode) { if (qr == null) qr = QrImportServer() }
                             CapsuleButton("本地文件", Icons.Rounded.Description) { picker.launch(arrayOf("*/*")) }
                         }
@@ -213,7 +216,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
         }
     }
 
-    if (pasting) {
+    if (pasting && !isTv) {
         var text by remember { mutableStateOf("") }
         TvDialog("粘贴内容", if (busy != null) "正在解析…" else "导入", { run("正在解析…", { store.importText(text) }) }, { pasting = false }, enabled = busy == null && text.isNotBlank()) {
             TvField(text, { text = it }, "配置 JSON、M3U / TXT 频道列表或地址", singleLine = false, minHeight = 140, modifier = Modifier.heightIn(max = 280.dp))
@@ -223,7 +226,14 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     qr?.let { server ->
         QrImportDialog(
             server, notice,
-            onPush = { raw -> val t = raw.trim(); if (t.isNotEmpty()) run("正在导入推送的内容…", { store.importText(t) }) },
+            // 手机点推送后：立刻关闭扫码窗口，电视端直接按普通导入流程执行，不再要求按确认键。
+            onPush = { raw ->
+                val t = raw.trim()
+                if (t.isNotEmpty()) {
+                    qr = null
+                    run("正在导入推送的内容…", { store.importText(t) })
+                }
+            },
             onDismiss = { qr = null },
         )
     }

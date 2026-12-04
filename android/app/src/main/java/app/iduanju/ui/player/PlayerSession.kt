@@ -934,6 +934,12 @@ class PlayerSession internal constructor(
         val pos = runCatching { player.currentPosition }.getOrDefault(clock.pos).coerceAtLeast(0L)
         val dur = runCatching { player.duration.coerceAtLeast(0L) }.getOrDefault(clock.dur)
         lib.record(WatchProgress(seriesId, d.title, d.cover, epIndex, ep.ep, pos / 1000.0, dur / 1000.0, now))
+        // 已登录片源插件：把进度上报给站点（内部 30s 节流，失败只写插件日志）。
+        app.iduanju.core.plugin.PluginVideo.parseEp(ep.vid)?.let { (pid, rawSid, eid) ->
+            runCatching {
+                IdjApp.instance.pluginAccounts.reportProgressAsync(pid, rawSid, eid, ep.ep, pos, dur, watchedMs[0], force)
+            }
+        }
         if (app.iduanju.data.Catalog.isHongguo(seriesId) && pos > 0L) {
             if (!force) IdjApp.instance.hgWebAccount.reportProgressAsync(seriesId, ep.vid, ep.ep, pos, watchedMs[0].coerceAtLeast(1500L), force = false)
             else if (watchedMs[0] >= 1000L) IdjApp.instance.hgWebAccount.reportProgressAsync(seriesId, ep.vid, ep.ep, pos, watchedMs[0], force = true)

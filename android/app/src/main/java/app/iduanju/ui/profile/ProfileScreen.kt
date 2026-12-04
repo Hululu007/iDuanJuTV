@@ -1,5 +1,7 @@
 package app.iduanju.ui.profile
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -25,8 +29,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
+import app.iduanju.data.AppBackup
+import app.iduanju.data.BackupTransfer
 import app.iduanju.data.HongguoWebAccount
 import app.iduanju.data.WatchProgress
+import app.iduanju.plugin.PluginAccountManager
+import app.iduanju.plugin.PluginStore
 import app.iduanju.ui.LocalNavigate
 import app.iduanju.ui.components.*
 import app.iduanju.ui.home.rootBottomInset
@@ -58,8 +66,49 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     // TV：页面左右 gutter 24dp（10-foot）；手机保持 16dp。
     val padH = if (isTv) 24.dp else 16.dp
     var message by remember { mutableStateOf<String?>(null) }
+    var loginPluginId by remember { mutableStateOf<String?>(null) }
+    var confirmLogoutPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var backupMode by remember { mutableStateOf<BackupTransfer.Mode?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri == null || backupBusy) return@rememberLauncherForActivityResult
+        backupBusy = true
+        scope.launch {
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) { AppBackup.createBackupData(ctx) }
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法写入目标文件")
+                }
+                "已导出完整备份（${maxOf(1, bytes.size / 1024)} KB）"
+            }.onSuccess(notify).onFailure { notify("备份导出失败：${it.message ?: "未知错误"}") }
+            backupBusy = false
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || backupBusy) return@rememberLauncherForActivityResult
+        backupBusy = true
+        scope.launch {
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取备份文件")
+                }
+                withContext(Dispatchers.IO) { AppBackup.restore(ctx, bytes).toastText }
+            }.onSuccess(notify).onFailure { notify("恢复失败：${it.message ?: "文件无效"}") }
+            backupBusy = false
+        }
+    }
+
+    val loginPlugins by remember {
+        derivedStateOf { ia.plugins.loginPlugins().filter { !it.adult || ia.cms.adultUnlocked } }
+    }
+    LaunchedEffect(loginPlugins.map { it.id }) {
+        for (p in loginPlugins) {
+            if (ia.pluginAccounts.isLoggedIn(p.id)) ia.pluginAccounts.refreshProfile(p.id, pullAfter = false)
+        }
+    }
 
     val watching by remember { derivedStateOf { lib.continueWatching.take(10) } }
     val favorites by remember {
@@ -67,6 +116,19 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     }
     val ver = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     val cols = LocalLayoutMetrics.current.posterCols
+    // TV：首焦点落在「插件」行。此前该行在 LazyColumn 第二屏，未组合的 item 不参与焦点搜索，
+    // 遥控器无法把焦点移进插件管理（也就没法关掉各站点的 idj1 插件）。
+    val tvFirstFocus = remember { FocusRequester() }
+    var tvPluginFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv) {
+        if (!isTv) return@LaunchedEffect
+        // 页面切换动画可能覆盖一次性的 focus 请求；短暂重试，命中后立即停止。
+        repeat(8) {
+            kotlinx.coroutines.delay(120)
+            if (tvPluginFocused) return@LaunchedEffect
+            runCatching { tvFirstFocus.requestFocus() }
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().background(c.bg).statusBarsPadding(),
@@ -75,6 +137,20 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     ) {
         item("title", "title") {
             Text("我的", color = c.text, fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(horizontal = padH).semantics { heading() })
+        }
+        // TV：扩展与插件放在首屏，保证「插件」始终已组合、可聚焦。
+        if (isTv) item("manage", "group") { ManageGroup(ia, go, tvFirstFocus) { tvPluginFocused = true } }
+        if (loginPlugins.isNotEmpty()) item("accounts", "group") {
+            PluginAccountsGroup(loginPlugins, ia.pluginAccounts,
+                onLogin = { loginPluginId = it },
+                onSync = { pid ->
+                    scope.launch {
+                        ia.pluginAccounts.syncAccount(pid, force = true)
+                        notify(ia.pluginAccounts.lastSyncNote[pid] ?: "同步完成")
+                    }
+                },
+                onLogout = { pid, name -> confirmLogoutPlugin = pid to name },
+            )
         }
         if (watching.isNotEmpty()) item("watching", "shelf") { ContinueShelf(watching, onOpenDetail, { go("library/history") }) { lib.removeProgress(it) } }
         item("favorites", "header") {
@@ -101,15 +177,21 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 LinkRow("我的收藏", ProfileIcons.heart, trailing = "${lib.favorites.size}") { go("library/favorites") }
             }
         }
-        item("manage", "group") {
-            GroupItem("扩展与插件") {
-                val adult = ia.cms.adultUnlocked
-                val n = ia.plugins.plugins.count { !it.adult || adult } + ia.cms.sites.count { !it.adult || adult }
-                LinkRow("插件", ProfileIcons.plugin, trailing = n.takeIf { it > 0 }?.let { "$it 个" }) { go("plugins") }
+        if (!isTv) item("manage", "group") { ManageGroup(ia, go, null) {} }
+        item("backup", "group") {
+            GroupItem("数据备份与迁移") {
+                LinkRow("从手机导入（局域网）", ProfileIcons.download, sub = "手机扫码上传 .idjbackup，电视自动恢复") { backupMode = BackupTransfer.Mode.Import }
                 RowDivider()
-                LinkRow("TVBox 配置", ProfileIcons.sources, trailing = ia.tvbox.repos.size.takeIf { it > 0 }?.let { "$it 个" }) { go("tvbox/config") }
+                LinkRow("导出到手机（局域网）", ProfileIcons.sync, sub = "手机扫码直接下载电视生成的备份") { backupMode = BackupTransfer.Mode.Export }
                 RowDivider()
-                LinkRow("片源管理", ProfileIcons.sources) { go("sources") }
+                LinkRow(if (backupBusy) "正在处理备份…" else "导出到文件（.idjbackup）", ProfileIcons.license,
+                    sub = "插件、账号会话、TVBox 配置、历史与收藏") {
+                    if (!backupBusy) exportBackupLauncher.launch(AppBackup.defaultFileName())
+                }
+                RowDivider()
+                LinkRow("从备份文件恢复", ProfileIcons.reset, sub = "智能合并，本机更新的进度优先") {
+                    if (!backupBusy) importBackupLauncher.launch(arrayOf("*/*"))
+                }
             }
         }
         // TV 不需要「阅读与频道」块（硬规定：仅 LocalTvMode 门控，手机/平板不变）。
@@ -152,14 +234,89 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 color = if (message != null) c.accent else c.secondary, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = padH))
         }
     }
+
+    loginPluginId?.let { pid ->
+        PluginLoginDialog(
+            pluginId = pid,
+            onDismiss = { loginPluginId = null },
+            onLoggedIn = { name -> notify("已登录：$name") },
+        )
+    }
+    confirmLogoutPlugin?.let { (pid, pname) ->
+        GlassConfirm(
+            onDismissRequest = { confirmLogoutPlugin = null },
+            title = "退出「$pname」账号？",
+            message = "退出后将停止该插件的云端历史与收藏同步，本地记录不受影响。",
+            confirmText = "退出", destructive = true,
+            onConfirm = {
+                confirmLogoutPlugin = null
+                scope.launch {
+                    ia.pluginAccounts.logout(pid)
+                    notify("已退出「$pname」账号")
+                }
+            },
+        )
+    }
+    backupMode?.let { mode ->
+        BackupTransferDialog(mode, onDismiss = { backupMode = null }, onResult = notify)
+    }
+}
+
+/** 已安装且声明 login 的片源插件：整行可聚焦，登录 / 退出都在这一行完成。 */
+@Composable
+private fun PluginAccountsGroup(
+    plugins: List<PluginStore.Installed>,
+    accounts: PluginAccountManager,
+    onLogin: (String) -> Unit,
+    onSync: (String) -> Unit,
+    onLogout: (String, String) -> Unit,
+) {
+    val logged = plugins.filter { accounts.isLoggedIn(it.id) }
+    GroupItem("片源账号（扫码登录）", footer = if (logged.isEmpty()) "登录后可同步该片源的云端观看历史与收藏。" else null) {
+        plugins.forEachIndexed { i, p ->
+            if (i > 0) RowDivider()
+            val prof = accounts.profile(p.id)
+            val note = accounts.lastSyncNote[p.id]
+            LinkRow(
+                p.name,
+                ProfileIcons.key,
+                trailing = if (prof != null) "退出" else "登录",
+                sub = if (prof != null) (listOfNotNull(prof.nickname.takeIf { it.isNotBlank() }, prof.subtitle.takeIf { it.isNotBlank() }, note).joinToString(" · "))
+                else "未登录 · 扫码登录以同步历史与收藏",
+            ) {
+                if (prof != null) onLogout(p.id, p.name) else onLogin(p.id)
+            }
+        }
+        if (logged.isNotEmpty()) {
+            RowDivider()
+            LinkRow("立即同步云端历史与收藏", ProfileIcons.sync, sub = "已登录 ${logged.size} 个片源") {
+                logged.forEach { onSync(it.id) }
+            }
+        }
+    }
+}
+
+/** 「扩展与插件」组；TV 模式下整组放到首屏，焦点先落在「插件」。 */
+@Composable
+private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, firstFocus: FocusRequester?, onPluginFocus: () -> Unit) {
+    GroupItem("扩展与插件") {
+        val adult = ia.cms.adultUnlocked
+        val n = ia.plugins.plugins.count { !it.adult || adult } + ia.cms.sites.count { !it.adult || adult }
+        LinkRow("插件", ProfileIcons.plugin, trailing = n.takeIf { it > 0 }?.let { "$it 个" },
+            focusRequester = firstFocus, onTvFocus = onPluginFocus) { go("plugins") }
+        RowDivider()
+        LinkRow("TVBox 配置", ProfileIcons.sources, trailing = ia.tvbox.repos.size.takeIf { it > 0 }?.let { "$it 个" }) { go("tvbox/config") }
+        RowDivider()
+        LinkRow("片源管理", ProfileIcons.sources) { go("sources") }
+    }
 }
 
 /** [Group] with the page gutter. */
 @Composable
-private fun GroupItem(title: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+private fun GroupItem(title: String? = null, footer: String? = null, rows: @Composable ColumnScope.() -> Unit) {
     // TV：与 SettingsKit 页边距一致（24dp）；手机保持 16dp。
     val isTv = LocalTvMode.current
-    Box(Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp)) { Group(title, rows = rows) }
+    Box(Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp)) { Group(title, footer, rows = rows) }
 }
 
 /** iOS `hongguoAccountCard`: scan-to-login, or the signed-in account with 退出. */

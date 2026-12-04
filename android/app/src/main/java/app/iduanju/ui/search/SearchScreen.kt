@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NorthWest
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Sync
@@ -114,6 +115,7 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    var qrSearch by remember { mutableStateOf<QrSearchServer?>(null) }
 
     val vm: SearchState = viewModel()
     val scope = vm.viewModelScope
@@ -425,6 +427,7 @@ fun SearchScreen(
                 }
 
                 val hasDraftChange = query.trim().isNotEmpty() && query.trim() != submitted
+                if (isTv) PlainIconButton(Icons.Filled.QrCodeScanner, "扫码输入搜索", tint = c.secondary) { qrSearch = QrSearchServer() }
                 if (submitted.isNotEmpty() && !hasDraftChange) GlassButton("重置", Modifier.heightIn(min = 40.dp), ButtonTone.Glass, ButtonSize.Small) { clearQuery() }
                 else GlassButton("搜索", Modifier.heightIn(min = 40.dp), size = ButtonSize.Small, enabled = query.trim().isNotEmpty()) { submit() }
             }
@@ -447,6 +450,12 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+
+        qrSearch?.let { srv ->
+            QrSearchDialog(srv,
+                onPush = { q -> submit(q); qrSearch = null },
+                onDismiss = { qrSearch = null })
         }
     }
 }

@@ -91,7 +91,8 @@ class TvLayoutContractTest {
     @Test
     fun tvBoxSearchIsAtHubTopOnlyForVod() {
         val screen = TvRepo.read("android/app/src/main/java/app/iduanju/tvbox/TVBoxHubScreen.kt")
-        val hub = screen.substringAfter("fun TVBoxHubScreen(").substringBefore("@Composable\nprivate fun TrustBanner")
+        // 检出目录可能是 CRLF；先归一化再按多行源码片段定位。
+        val hub = screen.replace("\r\n", "\n").substringAfter("fun TVBoxHubScreen(").substringBefore("@Composable\nprivate fun TrustBanner")
         assertTrue(hub.contains("model.mode == 0 && store.loaded && repo != null && repo.error == null && site != null"))
         val field = hub.indexOf("TvSearchField(\n                        topSearch.query")
         val toolbar = hub.indexOf("SegmentedTabs(listOf(0, 1)")

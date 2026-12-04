@@ -93,18 +93,23 @@ fun RootScreen(initialRoute: String? = null) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
     }
     var hasTvbox by remember { mutableStateOf(false) }
+    // TV 启动：只读一次持久化状态判断有没有导入过 TVBox，不在这里拉起引擎（引擎构造会建 LocalServer、
+    // 扫描缓存目录、准备脚本运行时，放在首帧期间是明显的启动负担）。
     LaunchedEffect(isTv) {
-        if (isTv) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val started = android.os.SystemClock.elapsedRealtime()
-                val store = appInstance.tvbox
-                while (!store.loaded) kotlinx.coroutines.delay(20)
-                android.util.Log.i("IDJ-Startup", "TVBox ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                    hasTvbox = store.repos.isNotEmpty()
-                }
-            }
-        } else hasTvbox = appInstance.tvbox.repos.isNotEmpty()
+        hasTvbox = if (isTv) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.tvbox.TVBoxStore.peekHasConfigs(appInstance) }
+        } else appInstance.tvbox.repos.isNotEmpty()
+    }
+    // 有配置时，首帧之后再把引擎准备好，用户点 TVBox 时通常已经就绪。
+    LaunchedEffect(isTv, hasTvbox) {
+        if (!isTv || !hasTvbox) return@LaunchedEffect
+        kotlinx.coroutines.delay(2_000)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val store = appInstance.tvbox
+            while (!store.loaded) kotlinx.coroutines.delay(20)
+            android.util.Log.i("IDJ-Startup", "TVBox ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
+        }
     }
     val tabRoutes = remember(hasTvbox, isTv) {
         if (isTv) buildList {
@@ -114,6 +119,12 @@ fun RootScreen(initialRoute: String? = null) {
     var tab by remember { mutableIntStateOf(0) }
     val back = nav.currentBackStackEntryAsState().value
     val route = back?.destination?.route ?: "home"
+    // 在插件页 / 配置页导入第一份 TVBox 后，回到根页面时刷新页签（仅读状态文件，不启动引擎）。
+    LaunchedEffect(route, isTv) {
+        if (isTv && route in RootRoutes) hasTvbox = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app.iduanju.tvbox.TVBoxStore.peekHasConfigs(appInstance)
+        }
+    }
     LaunchedEffect(route, tabRoutes) {
         val idx = tabRoutes.indexOf(route)
         if (idx >= 0) tab = idx

@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -131,6 +134,27 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     val eps = remember(d, lineIndex) { d?.let { dd -> dd.lines.getOrNull(lineIndex)?.episodes?.takeIf { it.isNotEmpty() } ?: dd.episodes }.orEmpty() }
     val picker = remember(seriesId) { EpisodePickerState() }
     LaunchedEffect(eps, epGroupSize) { picker.group = EpisodeGroups.ranges(eps.size, epGroupSize).indexOfFirst { resume != null && resume.episodeIndex in it }.coerceAtLeast(0) }
+    // 电视遥控：进详情页时焦点直接落在选集上——有观看历史就停在上次那一集，否则第一集。
+    // 只在 TV 门控下请求一次，不改变其它平台的焦点行为，也不改动页面的焦点体系。
+    val isTvDetail = LocalTvMode.current
+    val episodeFocus = remember(seriesId) { FocusRequester() }
+    val episodeIntoView = remember(seriesId) { BringIntoViewRequester() }
+    var episodeFocusClaimed by remember(seriesId) { mutableStateOf(false) }
+    val focusEpisodeIndex = resume?.episodeIndex?.takeIf { it in eps.indices } ?: eps.indices.firstOrNull()
+    LaunchedEffect(isTvDetail, d?.seriesId, eps.size, picker.group, focusEpisodeIndex) {
+        if (!isTvDetail || episodeFocusClaimed || eps.isEmpty() || d == null) return@LaunchedEffect
+        // 等选集分组与网格完成布局后再抢焦点，避免请求落在尚未组合的格子上。
+        repeat(2) { withFrameNanos { } }
+        // 目标格可能在首屏之外（历史集 / 后面的分组），先把它滚进视口再请求焦点。
+        runCatching { episodeIntoView.bringIntoView() }
+        var claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
+        if (!claimed) {
+            // 首次请求可能撞上 AnimatedContent 的首帧，再等一帧重试一次。
+            withFrameNanos { }
+            claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
+        }
+        episodeFocusClaimed = claimed
+    }
     val selectLine: (Int) -> Unit = { i ->
         lineIndex = i
         d?.lines?.getOrNull(i)?.let { lib.setPreferredLine(seriesId, it.id) }
@@ -272,6 +296,9 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                         inset = 24.dp,
                         epCols = 10,
                         groupSize = epGroupSize,
+                        episodeFocus = if (isTvDetail) episodeFocus else null,
+                        episodeIntoView = if (isTvDetail) episodeIntoView else null,
+                        focusEpisodeIndex = focusEpisodeIndex,
                     )
                     if (dd.relatedSeries.size > 1) {
                         RelatedShelf(dd.relatedSeries, dd.seriesId, onOpenSeries, inset = 24.dp, cardWidth = 128.dp)
@@ -300,7 +327,10 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                         titleHint = remember(seriesId) { app.iduanju.data.Catalog.peekTitle(seriesId) },
                     )
                     when {
-                        dd != null -> DetailBody(dd, seriesId, resume, eps, lineIndex, selectLine, picker, play, onOpenSeries, playTitle, startEp) { actionsBottom = it }
+                        dd != null -> DetailBody(dd, seriesId, resume, eps, lineIndex, selectLine, picker, play, onOpenSeries, playTitle, startEp,
+                            episodeFocus = if (isTvDetail) episodeFocus else null,
+                            episodeIntoView = if (isTvDetail) episodeIntoView else null,
+                            focusEpisodeIndex = focusEpisodeIndex) { actionsBottom = it }
                         err != null -> ErrorState(err!!, Modifier.padding(top = 12.dp)) { reload++ }
                         else -> Column(Modifier.padding(horizontal = 20.dp).padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SkeletonBlock(Modifier.fillMaxWidth().height(66.dp), 16.dp)
@@ -612,6 +642,9 @@ private fun DetailBody(
     d: HGSeriesDetail, sid: String, resume: app.iduanju.data.WatchProgress?, eps: List<HGEpisode>, lineIndex: Int, onLine: (Int) -> Unit, picker: EpisodePickerState,
     onPlay: (String, Int) -> Unit, onOpenSeries: (String) -> Unit, playTitle: String, startEp: Int,
     showActions: Boolean = true,
+    episodeFocus: FocusRequester? = null,
+    episodeIntoView: BringIntoViewRequester? = null,
+    focusEpisodeIndex: Int? = null,
     onActions: (Float) -> Unit,
 ) {
     val c = IdjThemeColors
@@ -664,7 +697,8 @@ private fun DetailBody(
 
     // 6 per row on phones, 8 on medium, 10 in the tablet-landscape two-pane body.
     val epCols = when (LocalLayoutMetrics.current.tier) { SizeTier.Compact -> 6; SizeTier.Medium -> 8; SizeTier.Expanded -> 10 }
-    EpisodeSection(d, sid, resume, eps, lineIndex, onLine, picker, onPlay, inset = 20.dp, epCols = epCols, groupSize = 30)
+    EpisodeSection(d, sid, resume, eps, lineIndex, onLine, picker, onPlay, inset = 20.dp, epCols = epCols, groupSize = 30,
+        episodeFocus = episodeFocus, episodeIntoView = episodeIntoView, focusEpisodeIndex = focusEpisodeIndex)
     if (d.relatedSeries.size > 1) RelatedShelf(d.relatedSeries, d.seriesId, onOpenSeries)
     if (d.cast.isNotEmpty()) CastShelf(d.cast, inset = 20.dp)
 }
@@ -692,8 +726,11 @@ private fun EpisodeSection(
     inset: Dp = 20.dp,
     epCols: Int = 6,
     groupSize: Int = 30,
+    episodeFocus: FocusRequester? = null,
+    episodeIntoView: BringIntoViewRequester? = null,
+    focusEpisodeIndex: Int? = null,
 ) {
-    if (d.isLive) { ChannelSection(eps, sid, resume, picker, onPlay, inset, epCols); return }
+    if (d.isLive) { ChannelSection(eps, sid, resume, picker, onPlay, inset, epCols, episodeFocus, episodeIntoView, focusEpisodeIndex); return }
     if (d.lines.size > 1) {
         SectionHeader2("线路", "共 ${d.lines.size} 条", inset = inset, modifier = Modifier.padding(top = 22.dp))
         LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -720,14 +757,21 @@ private fun EpisodeSection(
     val cells = remember(ranges, g, picker.reversed) { ranges.getOrNull(g)?.toList().orEmpty().let { if (picker.reversed) it.reversed() else it } }
     androidx.compose.animation.AnimatedContent(cells, label = "eps", transitionSpec = { fadeIn(DS.select()) togetherWith fadeOut(DS.select()) }) { list ->
         // The grid of the previous line may animate out with indices the new line does not have.
-        EpisodeRows(eps, list.filter { it in eps.indices }, if (textual) textColumns(epCols) else epCols, resume?.episodeIndex, textual,
-            Modifier.padding(horizontal = inset).padding(top = 12.dp)) { i -> onPlay(sid, eps[i].ep) }
+        val shown = list.filter { it in eps.indices }
+        val focusTarget = focusEpisodeIndex?.let { if (it in shown) it else shown.firstOrNull() }
+        EpisodeRows(eps, shown, if (textual) textColumns(epCols) else epCols, resume?.episodeIndex, textual,
+            Modifier.padding(horizontal = inset).padding(top = 12.dp),
+            focusRequester = episodeFocus, focusIndex = focusTarget, bringIntoView = episodeIntoView) { i -> onPlay(sid, eps[i].ep) }
     }
 }
 
 /** Live lists opened from 收藏 / 历史: groups and channels, straight into the player. */
 @Composable
-private fun ChannelSection(channels: List<HGEpisode>, sid: String, resume: app.iduanju.data.WatchProgress?, picker: EpisodePickerState, onPlay: (String, Int) -> Unit, inset: Dp, epCols: Int) {
+private fun ChannelSection(
+    channels: List<HGEpisode>, sid: String, resume: app.iduanju.data.WatchProgress?, picker: EpisodePickerState,
+    onPlay: (String, Int) -> Unit, inset: Dp, epCols: Int,
+    episodeFocus: FocusRequester? = null, episodeIntoView: BringIntoViewRequester? = null, focusEpisodeIndex: Int? = null,
+) {
     val groups = remember(channels) { channels.mapNotNull { it.page?.takeIf { p -> p.isNotBlank() } }.distinct() }
     val group = picker.channelGroup?.takeIf { it in groups } ?: resume?.let { channels.getOrNull(it.episodeIndex)?.page } ?: groups.firstOrNull()
     SectionHeader2("频道", "共 ${channels.size} 个", inset = inset, modifier = Modifier.padding(top = 22.dp))
@@ -736,7 +780,10 @@ private fun ChannelSection(channels: List<HGEpisode>, sid: String, resume: app.i
     }
     // A group can hold hundreds of channels; the player has the full, searchable list.
     val shown = remember(channels, group) { channels.indices.filter { group == null || channels[it].page == group }.take(90) }
-    EpisodeRows(channels, shown, textColumns(epCols), resume?.episodeIndex, textual = true, modifier = Modifier.padding(horizontal = inset).padding(top = 12.dp)) { i -> onPlay(sid, channels[i].ep) }
+    // 直播列表较长时，历史频道可能被截断：焦点退回到当前分组的第一项。
+    val focusTarget = focusEpisodeIndex?.let { if (it in shown) it else shown.firstOrNull() }
+    EpisodeRows(channels, shown, textColumns(epCols), resume?.episodeIndex, textual = true, modifier = Modifier.padding(horizontal = inset).padding(top = 12.dp),
+        focusRequester = episodeFocus, focusIndex = focusTarget, bringIntoView = episodeIntoView) { i -> onPlay(sid, channels[i].ep) }
 }
 
 private fun episodeCountText(d: HGSeriesDetail): String = when {

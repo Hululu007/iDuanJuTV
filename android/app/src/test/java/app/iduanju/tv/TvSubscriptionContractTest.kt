@@ -28,8 +28,8 @@ class TvSubscriptionContractTest {
 
     @Test
     fun tvBuildAdvertisesVersionAbove1_6_51() {
-        assertTrue("订阅要求 1.6.51+，TV 版本必须更高", gradle.contains("versionCode = 1652"))
-        assertTrue(gradle.contains("versionName = \"1.6.52-android\""))
+        assertTrue("订阅要求 1.6.51+，TV 版本必须更高", gradle.contains("versionCode = 1653"))
+        assertTrue(gradle.contains("versionName = \"1.6.53-android\""))
     }
 
     @Test
@@ -40,8 +40,11 @@ class TvSubscriptionContractTest {
 
     @Test
     fun pluginsRemoteUsesSafeNeighboursAndBackHandler() {
-        assertTrue(plugins.contains("fun tvNeighbor(item: FocusRequester, step: Int)"))
-        assertTrue("索引缺失时不得环绕到错误节点", plugins.contains("val i = tvFocusChain.indexOf(item)"))
+        // 焦点只在同一 LazyColumn item 内显式串联；跨分组交给默认空间搜索，避免未组合的
+        // FocusRequester 让焦点卡死。
+        assertTrue(plugins.contains("fun keyNeighbor(keys: List<String>, key: String, step: Int)"))
+        assertTrue(plugins.contains("fun chainNeighbor(list: List<FocusRequester>, item: FocusRequester, step: Int)"))
+        assertTrue("不得恢复全局环形焦点链", !plugins.contains("tvFocusChain"))
         assertTrue(plugins.contains("BackHandler(enabled = isTv && (dialog != null || removing != null || qrImport != null))"))
         assertTrue(plugins.contains("BackHandler(enabled = isTv && dialog == null && removing == null && qrImport == null) { onBack() }"))
     }

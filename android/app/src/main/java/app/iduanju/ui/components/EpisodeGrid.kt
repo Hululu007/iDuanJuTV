@@ -3,6 +3,8 @@ package app.iduanju.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -10,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -71,14 +75,26 @@ fun textColumns(numberColumns: Int): Int = when { numberColumns >= 10 -> 5; numb
 @Composable
 fun EpisodeRows(
     episodes: List<HGEpisode>, range: List<Int>, columns: Int, current: Int?, textual: Boolean, modifier: Modifier = Modifier, gap: Dp = 8.dp,
-    colors: IdjColors = IdjThemeColors, onPick: (Int) -> Unit,
+    colors: IdjColors = IdjThemeColors,
+    /** TV only: the cell that should receive the remote focus when the page opens. */
+    focusRequester: FocusRequester? = null,
+    focusIndex: Int? = null,
+    /** TV only: scrolls the target cell into view inside the page's vertical scroll. */
+    bringIntoView: BringIntoViewRequester? = null,
+    onPick: (Int) -> Unit,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
         range.chunked(columns).forEach { row ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 row.forEach { i ->
                     val ep = episodes[i]
-                    EpisodeCell(EpisodeNames.cell(ep, textual), i == current, Modifier.weight(1f).fillMaxHeight(), textual, colors, label = EpisodeNames.full(ep)) { onPick(i) }
+                    // The requester must sit before pressClick's focusable target; it is only attached to the one cell
+                    // the detail page asks for, so every other cell keeps the default TV focus order.
+                    val focusMod = if (focusIndex == i) Modifier
+                        .then(if (bringIntoView != null) Modifier.bringIntoViewRequester(bringIntoView) else Modifier)
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    else Modifier
+                    EpisodeCell(EpisodeNames.cell(ep, textual), i == current, Modifier.weight(1f).fillMaxHeight().then(focusMod), textual, colors, label = EpisodeNames.full(ep)) { onPick(i) }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }

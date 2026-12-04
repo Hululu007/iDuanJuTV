@@ -102,14 +102,14 @@ class QrImportServer(private val token: String = newToken(), ports: List<Int> = 
         <input name="url" placeholder="配置地址（http(s):// 或 clan://）">
         <textarea name="text" rows="6" placeholder="或粘贴配置 JSON / M3U / TXT 频道列表"></textarea>
         <button type="submit">推送到电视</button>
-        <p>电视与手机需在同一 Wi-Fi；推送后请在电视上确认导入结果。</p>
+        <p>电视与手机需在同一 Wi-Fi；推送后电视会自动开始导入，无需在电视上再按确认。</p>
         </form></body></html>
     """.trimIndent()
 
     private fun doneHtml() = """
         <meta charset="utf-8"><body style="font-family:-apple-system,sans-serif;background:#111317;color:#eef0f3;padding:24px">
         <p style="font-size:18px">✅ 已推送到电视</p>
-        <p style="color:#adb5bf;font-size:13px">请在电视上查看导入结果。</p>
+        <p style="color:#adb5bf;font-size:13px">电视已自动开始导入，扫码窗口会自动关闭。</p>
         <p><a style="color:#8ab4ff" href="/qr?token=$token">继续添加</a></p></body>
     """.trimIndent()
 
@@ -172,7 +172,7 @@ fun QrImportDialog(server: QrImportServer, notice: Pair<String, Boolean>?, onPus
                 else -> Text("正在启动…", color = c.secondary, fontSize = 13.sp)
             }
             notice?.let { (text, bad) -> Text(text, color = if (bad) c.accentWarm else c.ok, fontSize = 13.sp, lineHeight = 19.sp) }
-            Text("电视与手机需在同一局域网；推送的内容会在电视上按普通导入流程处理。", color = c.secondary, fontSize = 12.sp, lineHeight = 17.sp)
+            Text("电视与手机需在同一局域网；手机推送后会自动关闭本窗口并按普通导入流程执行。", color = c.secondary, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }

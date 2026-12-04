@@ -224,14 +224,27 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
         return
     }
     val pager = rememberPagerState { pages.size }
+    // TV：频道栏自己维护页索引。Pager 在 TV 模式下不组合（只组合当前页），
+    // 但 pager.currentPage 的滚动状态在部分固件上不会随 animateScrollToPage 稳定更新，
+    // 表现为「频道栏点了没反应 / 切不到其它站点」。这里用独立状态驱动，桌面端仍用 Pager。
+    var tvPage by rememberSaveable { mutableIntStateOf(0) }
+    val tvIndex = if (pages.isEmpty()) 0 else tvPage.coerceIn(0, pages.size - 1)
+    // 启停插件会改变频道数量：把索引夹回有效范围，避免残留索引指向已消失的站点。
+    LaunchedEffect(pages.size) {
+        if (pages.isNotEmpty() && tvPage > pages.lastIndex) tvPage = pages.lastIndex
+    }
     LaunchedEffect(HomeJump.label, pages.size) {
         val label = HomeJump.label ?: return@LaunchedEffect
         val i = pages.indexOfFirst { it.label == label }
-        if (i >= 0) { pager.scrollToPage(i); HomeJump.label = null }
+        if (i >= 0) { if (isTv) tvPage = i else pager.scrollToPage(i); HomeJump.label = null }
     }
     val scope = rememberCoroutineScope()
     val scrolled = remember { mutableStateMapOf<String, Boolean>() }
-    val current by remember { derivedStateOf { pages[pager.currentPage.coerceIn(0, pages.size - 1)] } }
+    // TV 下 pager 不参与组合，当前页跟随 tvPage；否则漫画页的滚动状态会被记到第一个频道上。
+    val current by remember { derivedStateOf {
+        val i = (if (isTv) tvPage else pager.currentPage).coerceIn(0, pages.size - 1)
+        pages[i]
+    } }
     val density = LocalDensity.current
     // 漫画 owns its list, so its scroll is followed from outside; the other feeds report it (ReportScrolled).
     val feedScrollConnection = remember(density) {
@@ -285,20 +298,24 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                ChannelBar(pages, pager.currentPage, onMore = { HomeChannelSheetOpen.value = true }) { scope.launch { pager.animateScrollToPage(it) } }
-                if (HomeChannelSheetOpen.value) ChannelSheet(pages, pager.currentPage, onDismiss = { HomeChannelSheetOpen.value = false }) { page, sub ->
+                ChannelBar(pages, if (isTvMode) tvIndex else pager.currentPage, onMore = { HomeChannelSheetOpen.value = true }) {
+                    if (isTvMode) tvPage = it else scope.launch { pager.animateScrollToPage(it) }
+                }
+                if (HomeChannelSheetOpen.value) ChannelSheet(pages, if (isTvMode) tvIndex else pager.currentPage, onDismiss = { HomeChannelSheetOpen.value = false }) { page, sub ->
                     HomeChannelSheetOpen.value = false
                     if (sub != null) HomeSubSel.map[pages[page].label] = sub
-                    scope.launch { pager.animateScrollToPage(page) }
+                    if (isTvMode) tvPage = page else scope.launch { pager.animateScrollToPage(page) }
                 }
             }
             if (isTvMode) {
                 // TV：只组合当前来源页。HorizontalPager 会为「获得焦点的子项」自动翻页，
                 // 订阅/来源一多就会把焦点拉到相邻页，表现为遥控乱窜；频道栏负责切换即可。
-                val page = pages.getOrNull(pager.currentPage.coerceIn(0, pages.size - 1)) ?: pages.first()
-                val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
-                CompositionLocalProvider(LocalFeedScrolled provides report) {
-                    HomePageBody(page, onOpenDetail, onPlay, onOpenManga, Modifier.fillMaxSize())
+                val page = pages.getOrNull(tvIndex) ?: pages.first()
+                key(page.key) {
+                    val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
+                    CompositionLocalProvider(LocalFeedScrolled provides report) {
+                        HomePageBody(page, onOpenDetail, onPlay, onOpenManga, Modifier.fillMaxSize())
+                    }
                 }
             } else HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), beyondViewportPageCount = 0,
                 key = { pages.getOrNull(it)?.key ?: it }) { index ->

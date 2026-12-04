@@ -35,9 +35,13 @@ class TvStartupContractTest {
         assertTrue("关键首帧 store 耗时可见", stores.contains("stage(\"library\")") && stores.contains("stage(\"plugins\")"))
         assertTrue("可选预热不得阻塞首屏", !init.contains("QuickJSEngine().close()"))
         assertTrue("可选预热不得阻塞首屏", !init.contains("coil.Coil.imageLoader(this@IdjApp)"))
-        assertTrue("TVBox引擎不阻塞TV首屏", idjApp.contains("val tvbox: app.iduanju.tvbox.TVBoxStore by lazy"))
+        assertTrue("TVBox 实例可判空（只读场景不触发创建）", idjApp.contains("val tvboxOrNull: app.iduanju.tvbox.TVBoxStore?"))
+        assertTrue("TVBox 引擎按需创建", idjApp.contains("tvboxInstance ?: app.iduanju.tvbox.TVBoxStore(this).also { tvboxInstance = it }"))
         assertTrue("TV服务对象使用懒加载", idjApp.contains("val hongguo: HongguoClient by lazy") && idjApp.contains("val updater: app.iduanju.update.AppUpdater by lazy"))
-        assertTrue("TVBox在首屏后后台载入", TvRepo.read("android/app/src/main/java/app/iduanju/ui/RootScreen.kt").contains("TVBox ready in "))
+        val root = TvRepo.read("android/app/src/main/java/app/iduanju/ui/RootScreen.kt")
+        assertTrue("TVBox 在首屏后后台载入", root.contains("TVBox ready in "))
+        assertTrue("TV 首页只读状态文件判断页签", root.contains("TVBoxStore.peekHasConfigs(appInstance)"))
+        assertTrue("封面图片策略不得拉起 TVBox 引擎", TvRepo.read("android/app/src/main/java/app/iduanju/tvbox/TVBoxImages.kt").contains("IdjApp.instance.tvboxOrNull"))
         assertTrue("初始化完成才进入主页", init.contains("TvStartupState.Ready"))
     }
 

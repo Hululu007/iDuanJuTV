@@ -146,6 +146,10 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
         return HGDanmakuResult(items, truncated = o.optBoolean("truncated"))
     }
 
+    /** Generic auth/account raw calls (idj1 optional exports: authQrStart / authQrPoll / account*). Blocking. */
+    fun callRaw(fn: String, arg: JSONObject = JSONObject(), timeout: Double = 20.0): JSONObject =
+        (inst.call(fn, arg, timeout) as? JSONObject) ?: JSONObject()
+
     companion object {
         private fun b64(s: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray())
         private fun unb64(s: String) = String(Base64.getUrlDecoder().decode(s))

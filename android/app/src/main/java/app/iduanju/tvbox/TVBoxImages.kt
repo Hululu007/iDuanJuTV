@@ -45,8 +45,12 @@ open class TVBoxAddressGuard(private val lan: () -> Boolean) : okhttp3.Intercept
     }
 }
 
-/** Pictures: a source may not make the app probe the user's network. They open up together with the TVBox LAN permission (or a config that lives there). */
-object TVBoxPictureGuard : TVBoxAddressGuard({ IdjApp.instance.tvbox.let { s -> s.state.allowLan || s.repos.any { TVBoxNet.isPrivateAddress(it.record.base) } } })
+/**
+ * Pictures: a source may not make the app probe the user's network. They open up together with the TVBox LAN permission
+ * (or a config that lives there). 只读已经创建的实例——封面请求在 Coil 线程上跑，不能因为一张图
+ * 就把整个 TVBox 引擎在首帧期间拉起来（这是电视端启动变慢的一个来源）。
+ */
+object TVBoxPictureGuard : TVBoxAddressGuard({ IdjApp.instance.tvboxOrNull?.let { s -> s.state.allowLan || s.repos.any { TVBoxNet.isPrivateAddress(it.record.base) } } ?: false })
 
 /** Streams, playlists, subtitles and comments of configs without the LAN permission. */
 object TVBoxMediaGuard : TVBoxAddressGuard({ false })

@@ -157,9 +157,12 @@ class TVBoxStore(private val ctx: Context) {
         loaded = true
         if (watches.isNotEmpty()) importWatches(watches)
         if (s.bridgeOn) startBridge()
-        // the site the user will most likely look at is warmed up off the main thread
-        activeRepo?.let { r -> engine.preload(state.lastSite[r.id] ?: return@let) }
-        withContext(Dispatchers.IO) { runCatching { engine.trimCaches() } }
+        // 预热和缓存清理推迟到首帧之后：刚进首页时它们会和封面解码 / 首屏请求抢 CPU 与网络。
+        scope.launch {
+            delay(2_500)
+            activeRepo?.let { r -> engine.preload(state.lastSite[r.id] ?: return@let) }
+            withContext(Dispatchers.IO) { runCatching { engine.trimCaches() } }
+        }
     }
 
     private fun repoFile(id: String) = File(root, "repos/" + id.filter { it.isLetterOrDigit() || it == '-' || it == '_' } + ".json")
@@ -229,6 +232,22 @@ class TVBoxStore(private val ctx: Context) {
     }
 
     private suspend fun flush() { val snap = state; withContext(disk) { runCatching { writeText(stateFile, snap.toJSON().toString()) } } }
+
+    /** 备份：立即把内存状态写盘（调用方在 IO 线程执行）。 */
+    suspend fun flushForBackup() {
+        pending?.cancel()
+        flush()
+    }
+
+    /** 恢复：重新读取 state / repo 文件并重建引擎站点表。 */
+    suspend fun reloadForBackup() {
+        val (s, list, watches) = withContext(disk) { read() }
+        state = s
+        repos = list
+        pushEngine()
+        if (watches.isNotEmpty()) importWatches(watches)
+        loaded = true
+    }
 
     private fun pushEngine() {
         val s = state
@@ -474,6 +493,17 @@ class TVBoxStore(private val ctx: Context) {
 
     companion object {
         const val BRIDGE_PORT = 9979
+        /**
+         * 轻量判断是否已有导入的 TVBox 配置：只读状态文件，不构造引擎（首页用它决定是否显示 TVBox 页签）。
+         * 必须在 IO 线程调用。
+         */
+        fun peekHasConfigs(ctx: Context): Boolean {
+            fun count(file: File): Int = runCatching {
+                if (!file.isFile) 0 else JSONObject(file.readText()).optJSONArray("repos")?.length() ?: 0
+            }.getOrDefault(0)
+            if (count(File(ctx.filesDir, "tvbox_store_v2.json")) > 0) return true
+            return count(File(ctx.filesDir, "tvbox_store_v1.json")) > 0
+        }
         private val ATTACHMENTS = setOf("jar", "js", "py", "dex", "png", "jpg", "jpeg", "gif", "zip")
         private val BUILTIN_DOH = listOf(
             TVBoxDoh("阿里 DNS", "https://dns.alidns.com/dns-query", listOf("223.5.5.5", "223.6.6.6")),

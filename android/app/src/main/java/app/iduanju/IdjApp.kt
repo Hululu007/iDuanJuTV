@@ -20,9 +20,23 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     lateinit var library: LibraryStore
         private set
     lateinit var cms: app.iduanju.data.CMSStore
-    val tvbox: app.iduanju.tvbox.TVBoxStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.tvbox.TVBoxStore(this) }
+    /**
+     * TVBox 引擎很重（LocalServer、缓存索引、脚本运行时）。电视端只在真正进入 TVBox 时才创建，
+     * 避免首页首帧期间被海报的图片策略顺带拉起来；手机/平板仍在 onCreate 里立即创建（行为不变）。
+     */
+    @Volatile private var tvboxInstance: app.iduanju.tvbox.TVBoxStore? = null
+    val tvbox: app.iduanju.tvbox.TVBoxStore
+        get() = tvboxInstance ?: synchronized(this) {
+            tvboxInstance ?: app.iduanju.tvbox.TVBoxStore(this).also { tvboxInstance = it }
+        }
+    /** 已经创建的 TVBox 实例；不要在只读场景（如封面图片策略）里为了它触发创建。 */
+    val tvboxOrNull: app.iduanju.tvbox.TVBoxStore? get() = tvboxInstance
     lateinit var plugins: app.iduanju.plugin.PluginStore
         private set
+    /** 片源插件账号（扫码登录 / 云端历史与收藏）；首次使用时创建，避免拖慢首帧。 */
+    val pluginAccounts: app.iduanju.plugin.PluginAccountManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.plugin.PluginAccountManager(this)
+    }
     /**
      * TV 启动优化（硬规定：手机/平板行为不变）：频道(tg)/漫画(manga)/黄果 不是首帧依赖
      * （TV 已去掉阅读与频道页签），改为懒加载；手机/平板在 onCreate 里按旧顺序强制初始化。
@@ -76,6 +90,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             cms = app.iduanju.data.CMSStore(this)
             tvbox
             plugins = app.iduanju.plugin.PluginStore(this)
+            plugins.scheduleAutoUpdateOnStart()
             listOf(tg, manga, huangguo)
             app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
             // Preserve phone/tablet eager startup behavior for these services.
@@ -101,7 +116,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
         stage("library") { library = LibraryStore(this) }
         stage("cms") { cms = app.iduanju.data.CMSStore(this) }
-        stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this) }
+        stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) }
+        plugins.scheduleAutoUpdateOnStart()
         app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
         app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
         // Keep construction behind lazy properties. Home/feed services initialize after the TV frame is usable.
