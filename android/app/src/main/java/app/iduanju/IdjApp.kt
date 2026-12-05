@@ -93,6 +93,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        installCrashLog()
         val perf = app.iduanju.performance.DevicePerformanceProfile.initialize(this)
         android.util.Log.i("IDJ-Perf", "device tier=${perf.tier} api=${perf.androidApi} totalRam=${perf.totalRamBytes / 1024 / 1024}MB memoryClass=${perf.memoryClassMb}MB lowRam=${perf.lowRamDevice}")
         // 订阅 / 插件的 minAppVersion 校验必须拿到真实版本号，而不是 core 里的兜底常量。
@@ -201,6 +202,29 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             synchronized(initLock) { if (generation != initGeneration) return@post }
             tvStartupMessage = message
             tvStartupState = state
+        }
+    }
+
+    /**
+     * 崩溃日志捕获：任何线程的未捕获异常都追加写入 filesDir/crash-log.txt（保留最近 5 次），
+     * 然后交给系统默认处理（照常崩溃退出）。用于电视盒子上无法 adb 时回收堆栈。
+     */
+    private fun installCrashLog() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val f = java.io.File(filesDir, "crash-log.txt")
+                val text = buildString {
+                    append("\n===== crash @ ").append(java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
+                    append(" thread=").append(t.name).append(" =====\n")
+                    append(android.util.Log.getStackTraceString(e))
+                }
+                // 只保留最近 5 次：超出后砍掉最旧的一半。
+                if (f.length() > 512 * 1024) f.writeText(f.readText().substring(f.readText().length / 2))
+                f.appendText(text)
+                android.util.Log.e("IDJ-Crash", "uncaught on ${t.name}", e)
+            }
+            previous?.uncaughtException(t, e)
         }
     }
 
