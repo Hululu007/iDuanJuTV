@@ -141,6 +141,8 @@ private const val ACTION_PIP_NEXT = "app.iduanju.action.PIP_NEXT"
 internal class PlayerPip(private val ctx: Context, private val activity: Activity?, private val session: PlayerSession, private val ui: PlayerUi) {
 
     fun enter() {
+        // 电视端跳过：PlayerScreen 已不创建本类，这里再兜底一次。
+        if (app.iduanju.ui.components.isTelevision(ctx)) return
         val act = activity ?: return
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) { session.hint = "当前设备不支持画中画"; return }
         ui.panel = null

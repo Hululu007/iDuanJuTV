@@ -73,7 +73,9 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     val nextDrama = remember(session) { NextDramaController(ctx.applicationContext, session) }
     val hud = remember { GestureHud() }
     val seekPreview = remember { SeekPreviewState() }
-    val pip = remember(session, activity) { PlayerPip(ctx, activity, session, ui) }
+    // 电视端不启用画中画（手机/平板行为不变）：跳过 PiP 状态注册，遥控返回/停止由 stopForBackground 统一处理。
+    val isTvDevice = remember { app.iduanju.ui.components.isTelevision(ctx) }
+    val pip = remember(session, activity) { if (isTvDevice) null else PlayerPip(ctx, activity, session, ui) }
     val switchSeries by rememberUpdatedState(onSwitchSeries)
     DisposableEffect(session) {
         session.beforePrepare = { enhance.sync(activity); enhance.install() }
@@ -113,7 +115,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     }
     PlayerWindowEffects(session, ui, enhance, activity, ctx, dims.landscape)
     PlayerMediaSessionEffects(session, ctx, label)
-    pip.Effects(inPip)
+    pip?.Effects(inPip)
     nextDrama.Effects(paused = ui.panel != null)
 
     // First-frame handoff never outlives two seconds.
@@ -129,7 +131,8 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     // Leaving landscape closes the drawer; the panel takes over in portrait.
     LaunchedEffect(dims.landscape) { if (!dims.landscape) ui.channelDrawer = false }
 
-    val padCapable = !inPip && dims.tablet && dims.landscape && metrics.widthDp >= 840 && !session.channelList && isPortraitMedia(session) && session.detail != null
+    // Pad 双栏选集只属于大屏平板；TV 不进入这条路径。
+    val padCapable = !inPip && !isTvDevice && dims.tablet && dims.landscape && metrics.widthDp >= 840 && !session.channelList && isPortraitMedia(session) && session.detail != null
     val rootFocus = remember { FocusRequester() }
     val menuControlFocus = remember { FocusRequester() }
     // TV：MENU 键再次呼出控制栏时，不重复请求首焦点，避免用户正在操作菜单时被拉回第一项。
@@ -159,7 +162,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
             .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui, onBack) else false }
             .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
     ) {
-        PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip.enter() }, onSwitchSeries, menuControlFocus, {
+        PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip?.enter() }, onSwitchSeries, menuControlFocus, {
             val text = if (session.channelList) session.episode?.title.orEmpty() else session.detail?.title.orEmpty()
             if (text.isNotEmpty()) {
                 val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
@@ -332,8 +335,8 @@ private fun PlayerStage(
         }
         val ready = session.status.isEmpty() && session.error == null && session.firstFrame
         // TV：中央手机式 ±10s 圆形按钮组不渲染；遥控用左右键快进快退、底部菜单播放暂停。
-        if (session.live) {
-            CenterTransport(session, dims, ui.showChrome && (ready || isTv) && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
+        if (session.live && !isTv) {
+            CenterTransport(session, dims, ui.showChrome && ready && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
                 backdrop, Modifier.align(Alignment.Center))
         }
         // Minimal 2 dp bottom edge progress while the HUD is hidden (no top title blocking portrait short dramas).

@@ -116,7 +116,8 @@ internal fun TopBar(
                 Spacer(Modifier.width(12.dp))
             } else Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(if (dims.tablet) 10.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircleBtn(Icons.Filled.PictureInPictureAlt, "画中画", enabled, dims.button, dims.buttonIcon, onClick = onPip)
+                // 电视端不显示画中画入口（手机/平板不变）。
+                if (!LocalTvMode.current) CircleBtn(Icons.Filled.PictureInPictureAlt, "画中画", enabled, dims.button, dims.buttonIcon, onClick = onPip)
                 if (!session.queued) {
                     if (session.channelList) {
                         val tv = IdjApp.instance.tvbox
@@ -319,7 +320,8 @@ internal fun BoxScope.PlayerStatus(session: PlayerSession, backdrop: Backdrop?) 
         }
     }
     session.error?.let { ErrorCard(session, it, backdrop, Modifier.align(Alignment.Center)) }
-    if (session.holding) {
+    // 长按倍速是触摸手势能力；TV 无长按入口，不渲染 2.0× 悬浮提示。
+    if (session.holding && !LocalTvMode.current) {
         Row(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp)
                 .clip(RoundedCornerShape(14.dp))

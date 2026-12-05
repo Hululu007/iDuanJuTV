@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import app.iduanju.ui.components.LocalTvMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -348,9 +349,12 @@ private fun MorePanel(session: PlayerSession, ui: PlayerUi, enhance: EnhanceStat
         ui.applyFill(it)
         session.hint = if (it) "画面：铺满裁剪" else "画面：完整适应"
     }
-    OptionRow("AI 超分辨率 (EWA-Lanczos4)", listOf("关闭" to 0, "标准" to 1, "强效" to 2), enhance.level) { enhance.applyLevel(it) }
-    if (session.nativeHdr) OptionRow("SDR 转 HDR (逆色调映射) · 当前片源已是原生 ${session.tags.range}", listOf("原生 ${session.tags.range}" to true), true, enabled = false) { }
-    else OptionRow("SDR 转 HDR (逆色调映射)", listOf("关闭" to false, "开启" to true), enhance.sdrToHdr) { enhance.applyHdr(it) }
+    // 手机/平板保留；TV 走 TvConsole 的画面面板，不做 AI 超分与 SDR2HDR（低端盒子负担大且不是遥控语义）。
+    if (!LocalTvMode.current) {
+        OptionRow("AI 超分辨率 (EWA-Lanczos4)", listOf("关闭" to 0, "标准" to 1, "强效" to 2), enhance.level) { enhance.applyLevel(it) }
+        if (session.nativeHdr) OptionRow("SDR 转 HDR (逆色调映射) · 当前片源已是原生 ${session.tags.range}", listOf("原生 ${session.tags.range}" to true), true, enabled = false) { }
+        else OptionRow("SDR 转 HDR (逆色调映射)", listOf("关闭" to false, "开启" to true), enhance.sdrToHdr) { enhance.applyHdr(it) }
+    }
     OptionRow("定时关闭", listOf("关" to 0, "本集完" to -1, "15分" to 15, "30分" to 30, "60分" to 60).filter { !(session.channelList && it.second == -1) }, session.sleepMode) { session.setSleep(it) }
     if (!session.queued && !session.channelList) OptionRow("自动连播", listOf("开启" to true, "关闭" to false), session.autoNext) { session.applyAutoNext(it) }
     if (nextDrama.capable) OptionRow("播完连刷推荐 (最后一集播完自动续播下一部)", listOf("开启" to true, "关闭" to false), nextDrama.enabled) { nextDrama.applyEnabled(it) }

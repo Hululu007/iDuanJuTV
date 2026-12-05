@@ -40,10 +40,11 @@ class TvPlayerFongMiContractTest {
 
     @Test
     fun centerTransportOnlyForLiveOnTv() {
-        // TV 点播不渲染手机式中央 −10s / 播放 / +10s 圆钮组；直播保留换台与暂停。
+        // TV 完全不渲染手机式中央 −10s / 播放 / +10s 圆钮组（换台/暂停走底部 TV 控制区）。
         val at = screen.indexOf("// TV：中央手机式 ±10s 圆形按钮组不渲染")
         assertTrue(at >= 0 && screen.indexOf("CenterTransport(session", at).let { it > at && it - at < 400 })
         assertTrue(!screen.contains("if (session.live || isTv) {"))
+        assertTrue(screen.contains("if (session.live && !isTv) {"))
     }
 
     @Test

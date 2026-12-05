@@ -109,7 +109,8 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
             } else {
                 val base = app.iduanju.data.Catalog.load(seriesId)
                 d = base
-                if (app.iduanju.data.Catalog.isHongguo(seriesId) && base.cast.isEmpty() && base.tags.isEmpty()) {
+                // 电视端不做二次网络详情增强：进片路径更快，也不和首屏请求抢带宽（手机/平板不变）。
+                if (!app.iduanju.ui.components.isTelevision(IdjApp.instance) && app.iduanju.data.Catalog.isHongguo(seriesId) && base.cast.isEmpty() && base.tags.isEmpty()) {
                     val enriched = withContext(Dispatchers.IO) { app.iduanju.data.Catalog.enrich(seriesId, base) }
                     if (enriched != null && d?.seriesId == enriched.seriesId) d = enriched
                 }
