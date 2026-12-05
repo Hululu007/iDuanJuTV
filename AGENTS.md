@@ -340,3 +340,15 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 - 插件启动自动更新按设备档位延迟：LOW 45 秒 / MEDIUM 30 秒 / HIGH 20 秒，仍是 daemon + `MIN_PRIORITY` 后台线程；TVBox 站点预热与缓存清理继续延迟 2.5 秒。
 - 详情页电视端仍不做红果二次 enrich；中高端设备的选集预热由 `EpisodeCache` 的 inflight 去重，与用户立即点击播放共享同一次解析。
 - 契约测试已同步：`TvDetailFocusQrContractTest` / `TvPluginMaintenanceContractTest` 断言改为「按档位延迟」而不是固定 20 秒。
+
+#### 8.15.1 第二批（1.6.56 发布批）
+- `MainActivity` 载入页→首页 Crossfade：TV 120ms，手机/平板维持 300ms。
+- 启动看门狗 `Thread.sleep` 3s → 8s：慢盒子初始化仍在进行时不再被误判超时后重复初始化，超时文案改为「加载较慢，仍在继续；也可按返回重试」。
+- `AdaptivePosterImage` 的 `ImageRequest` 改为 `remember(data, posterWidthPx, tier)`，列表滚动重组不再重建请求对象（低端盒子 GC / 掉帧主因之一）。
+- 详情页选集预热延迟 TV 1.2s → 2.2s，先让首屏与海报解码占满带宽。
+- 以上四项全部由 TV 门控，未触碰焦点链；`TvStartupContractTest` 已同步断言（文案 + `Thread.sleep(8_000)`）。
+
+#### 8.15.2 发布通道
+- 发布统一走 tag：`v<major>.<minor>.<patch>-android` 推送到 GitHub 触发 `.github/workflows/release-tv-android.yml`。
+- 工作流已改为按 tag 动态推导 `VERSION_NAME` / `VERSION_CODE` / `VERSION_LABEL` / `APK_ASSET`，并与 `android/app/build.gradle.kts` 的 `versionName` 交叉校验；发布说明从 `docs/releases/<tag>.md` 读取，缺失即失败。
+- 版本号只在 `android/app/build.gradle.kts` 的 `versionCode` / `versionName` 一处维护；升版必须同时新增 `docs/releases/<tag>.md`，否则流水线拒绝发布。

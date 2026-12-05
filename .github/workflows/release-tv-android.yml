@@ -40,6 +40,24 @@ jobs:
         with:
           python-version: '3.11'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Derive release identifiers from tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-android$ ]]; then
+            echo "Unsupported release tag: $RELEASE_TAG (expected v<major>.<minor>.<patch>-android)" >&2
+            exit 1
+          fi
+          VERSION_NAME="${RELEASE_TAG#v}"
+          VERSION_CODE=$(grep -m1 'versionCode = ' android/app/build.gradle.kts | tr -dc '0-9')
+          test -n "$VERSION_CODE" || { echo 'versionCode not found in app/build.gradle.kts' >&2; exit 1; }
+          {
+            echo "VERSION_NAME=$VERSION_NAME"
+            echo "VERSION_CODE=$VERSION_CODE"
+            echo "VERSION_LABEL=${VERSION_NAME%-android}"
+            echo "APK_ASSET=iDuanJu-${VERSION_NAME}.apk"
+          } >> "$GITHUB_ENV"
+          echo "tag=$RELEASE_TAG versionName=$VERSION_NAME versionCode=$VERSION_CODE"
       - name: Require distribution signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -59,7 +77,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" == "v1.6.55-android" ]]
+          grep -q "versionName = \"$VERSION_NAME\"" app/build.gradle.kts || {
+            echo "app/build.gradle.kts versionName does not match tag $RELEASE_TAG" >&2
+            exit 1
+          }
           test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" || { echo 'Android SDK build-tools missing on runner' >&2; exit 1; }
           ./gradlew :app:assembleRelease -Pidj.python=true --no-daemon --max-workers=2
       - name: Verify manifest, signature, Leanback entry and checksum
@@ -69,22 +90,24 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/aapt" dump badging "$APK" > badging.txt
-          grep -F "package: name='app.iduanju' versionCode='1655' versionName='1.6.55-android'" badging.txt
+          grep -F "package: name='app.iduanju' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" badging.txt
           grep -F "leanback-launchable-activity: name='app.iduanju.MainActivity'" badging.txt
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > signature.txt
           grep -qi '234724ee291dee3cf57e0f0f7b2fe9f954d3fe7c196b213996cfa8c8736f0293' signature.txt
           mkdir -p dist
-          cp "$APK" dist/iDuanJu-1.6.55-android.apk
-          sha256sum dist/iDuanJu-1.6.55-android.apk > dist/SHA256SUMS.txt
+          cp "$APK" "dist/$APK_ASSET"
+          sha256sum "dist/$APK_ASSET" > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
       - name: Publish signed Android TV release
         shell: bash
         run: |
           set -euo pipefail
+          NOTES="docs/releases/${RELEASE_TAG}.md"
+          test -f "$NOTES" || { echo "Missing release notes: $NOTES" >&2; exit 1; }
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to overwrite." >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" dist/iDuanJu-1.6.55-android.apk dist/SHA256SUMS.txt \
-            --verify-tag --title "i短剧 Android TV 1.6.55" \
-            --notes-file docs/releases/v1.6.55-android.md
+          gh release create "$RELEASE_TAG" "dist/$APK_ASSET" dist/SHA256SUMS.txt \
+            --verify-tag --title "i短剧 Android TV $VERSION_LABEL" \
+            --notes-file "$NOTES"

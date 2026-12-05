@@ -206,7 +206,9 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             }
         }
         Thread({
-            Thread.sleep(3_000)
+            // P2-C：3 秒对低端盒子太紧，会把「正在初始化」误报成超时；8 秒后才提示较慢。
+            // 真正的失败仍由 startTvInitialization 的异常分支置为 Failed。
+            Thread.sleep(8_000)
             synchronized(initLock) { if (generation != initGeneration) return@Thread }
             mainHandler.post {
                 synchronized(initLock) { if (generation != initGeneration) return@post }

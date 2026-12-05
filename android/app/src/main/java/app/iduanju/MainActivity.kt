@@ -64,7 +64,13 @@ class MainActivity : ComponentActivity() {
                 IdjTheme {
                     Surface(Modifier.fillMaxSize(), color = IdjThemeColors.bg) {
                         val app = application as IdjApp
-                        Crossfade(app.tvStartupState, label = "tvStartup") { state ->
+                        // TV：载入页→首页的淡入缩短到 120ms，减少「已经好了还在淡」的感知等待；
+                        // 手机/平板保持原 300ms。
+                        Crossfade(
+                            app.tvStartupState,
+                            animationSpec = androidx.compose.animation.core.tween(if (tv) 120 else 300),
+                            label = "tvStartup",
+                        ) { state ->
                             if (!tv || state == IdjApp.TvStartupState.Ready) {
                                 RootScreen(initialRoute = intent?.getStringExtra("route"))
                             } else {
@@ -116,7 +122,7 @@ private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRe
             Text(
                 when (state) {
                     IdjApp.TvStartupState.Loading -> "正在载入..."
-                    IdjApp.TvStartupState.Timeout -> "加载超时，可按返回重试"
+                    IdjApp.TvStartupState.Timeout -> "加载较慢，仍在继续；也可按返回重试"
                     IdjApp.TvStartupState.Failed -> message ?: "加载失败，可按返回重试"
                     IdjApp.TvStartupState.Ready -> ""
                 },

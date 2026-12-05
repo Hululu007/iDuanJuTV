@@ -28,8 +28,14 @@ class TvSubscriptionContractTest {
 
     @Test
     fun tvBuildAdvertisesVersionAbove1_6_51() {
-        assertTrue("订阅要求 1.6.51+，TV 版本必须更高", gradle.contains("versionCode = 1655"))
-        assertTrue(gradle.contains("versionName = \"1.6.55-android\""))
+        // 升版只改 build.gradle.kts 一处：这里解析版本号做比较，避免每次发版都要改断言。
+        val name = Regex("""versionName = "(\d+)\.(\d+)\.(\d+)-android"""").find(gradle)
+        assertTrue("必须在 build.gradle.kts 声明 x.y.z-android 版本", name != null)
+        val (major, minor, patch) = name!!.groupValues.drop(1).map { it.toInt() }
+        val comparable = major * 10_000 + minor * 100 + patch
+        assertTrue("订阅要求 1.6.51+，TV 版本必须更高：$major.$minor.$patch", comparable > 10_651)
+        val code = Regex("""versionCode = (\d+)""").find(gradle)?.groupValues?.get(1)?.toIntOrNull()
+        assertTrue("versionCode 必须与发布版本同步递增", code != null && code >= 1_656)
     }
 
     @Test

@@ -49,9 +49,10 @@ class TvStartupContractTest {
     @Test
     fun tvStartup_hasVisibleLoadingTimeoutAndRetry() {
         assertTrue(mainActivity.contains("正在载入..."))
-        assertTrue(mainActivity.contains("加载超时，可按返回重试"))
+        // P2-C：慢盒子 8 秒后才提示「加载较慢」，3 秒会误报。
+        assertTrue(mainActivity.contains("加载较慢，仍在继续"))
         assertTrue(mainActivity.contains("BackHandler(enabled = canRetry, onBack = onRetry)"))
-        assertTrue(idjApp.contains("Thread.sleep(3_000)"))
+        assertTrue(idjApp.contains("Thread.sleep(8_000)"))
         assertTrue(idjApp.contains("TvStartupState.Timeout"))
         assertTrue(idjApp.contains("TvStartupState.Failed"))
     }

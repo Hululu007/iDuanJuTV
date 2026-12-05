@@ -166,7 +166,9 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     // catalogue source: TVBox resolving may run scripts or a hidden page.
     LaunchedEffect(eps, resume?.episodeNumber) {
         if (eps.isEmpty() || !seriesId.all { it.isDigit() } || !IdjApp.instance.settings.prefetchEnabled) return@LaunchedEffect
-        kotlinx.coroutines.delay(1_200)
+        // P2-C：电视上先让详情首屏与海报解码完成，再预热选集；用户立即点播放时
+        // EpisodeCache 的 inflight 去重会共享同一次解析，不会重复请求。
+        kotlinx.coroutines.delay(if (isTvDetail) 2_200 else 1_200)
         val ep = eps.firstOrNull { it.ep == resume?.episodeNumber } ?: eps.first()
         app.iduanju.ui.player.EpisodeCache.warm(ep, lib.preferredQuality(seriesId))
     }
