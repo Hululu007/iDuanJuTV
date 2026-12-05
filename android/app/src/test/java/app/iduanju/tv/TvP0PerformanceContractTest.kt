@@ -55,6 +55,8 @@ class TvP0PerformanceContractTest {
         assertTrue(profile.contains("firstFrameCacheBytes"))
         assertTrue(episodeCache.contains("if (profile.episodeWarmBytes <= 0L) return"))
         assertTrue(episodeCache.contains("if (profile.firstFrameCacheBytes <= 0) return"))
+        // 回归：LruCache(maxSize) 不允许 <= 0，低端档 0 字节必须 coerceAtLeast(1)，否则进播放器即闪退。
+        assertTrue(episodeCache.contains("firstFrameCacheBytes.coerceAtLeast(1)"))
     }
 
     @Test fun deadBackupAndLicenseUiAndCameraScannerAreRemoved() {

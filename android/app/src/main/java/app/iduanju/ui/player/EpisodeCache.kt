@@ -64,8 +64,11 @@ object EpisodeCache {
     /** Decrypted episodes on disk by vid, so a re-watch needs no network at all. */
     private val disk = ConcurrentHashMap<String, File>()
     @Volatile private var indexed = false
+    // android.util.LruCache 要求 maxSize > 0：LOW 档 firstFrameCacheBytes = 0 时必须兜底为 1，
+    // 否则任何一次进播放器都会在 EpisodeCache 类初始化时抛 IllegalArgumentException 直接闪退。
+    // cacheFirstFrame 在字节数 <= 0 时不 put，所以容量 1 的缓存实际不会被写入。
     private val firstFrames = object : android.util.LruCache<String, android.graphics.Bitmap>(
-        DevicePerformanceProfile.current(IdjApp.instance).firstFrameCacheBytes
+        DevicePerformanceProfile.current(IdjApp.instance).firstFrameCacheBytes.coerceAtLeast(1)
     ) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
     }
