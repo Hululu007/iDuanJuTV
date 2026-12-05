@@ -360,9 +360,16 @@ class PluginStore(private val ctx: Context,
         // 不读 Compose 状态（TV 初始化线程上构造）：直接看持久化数据是否为空。
         val raw = sp.getString(SUBS, "[]") ?: "[]"
         if (raw.isBlank() || raw == "[]") return
+        // P2-C：低端盒子多等一会再拉订阅，避开用户刚进首页时的海报与列表请求。
+        val tier = app.iduanju.performance.DevicePerformanceProfile.current(ctx).tier
+        val delayMs = when (tier) {
+            app.iduanju.performance.DevicePerformanceProfile.Tier.LOW -> 45_000L
+            app.iduanju.performance.DevicePerformanceProfile.Tier.MEDIUM -> 30_000L
+            else -> 20_000L
+        }
         Thread({
             // 首帧 / 首屏请求之后再检查：自动更新是后台任务，不该和启动抢带宽与 CPU。
-            try { Thread.sleep(20_000) } catch (_: InterruptedException) { return@Thread }
+            try { Thread.sleep(delayMs) } catch (_: InterruptedException) { return@Thread }
             runCatching { autoUpdateInstalledFromSubscriptions() }
         }, "idj-plugin-autoupdate").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }

@@ -56,12 +56,9 @@ private object FeedGridCache {
 /** iOS HomeFeedPage for `.site(cms)`. */
 @Composable
 fun SiteFeedPage(site: CMSSite, onOpen: (String) -> Unit) {
-    LaunchedEffect(site.key) {
-        if (site.categories.isEmpty()) {
-            val categories = withContext(Dispatchers.IO) { runCatching { MacCMS.fetchCategories(site.api) }.getOrNull() }
-            if (!categories.isNullOrEmpty()) IdjApp.instance.cms.cacheCategories(site.key, categories)
-        }
-    }
+    // P2-C：不再单独请求一次分类。FeedGrid 打开时本来就会拉第 1 页并在
+    // `cat.isEmpty() && page == 1` 分支里解析并缓存分类；此前两处并发请求会让
+    // 首页/切站点的首个请求慢一个完整 RTT。
     val cats = remember(site.categories) { listOf("" to "最新") + site.categories.map { it.id to it.name } }
     FeedGrid("cms:" + site.key, cats, { cat, page ->
         val o = MacCMS.fetch(site.api, buildMap { put("ac", "detail"); put("pg", page.toString()); if (cat.isNotEmpty()) put("t", cat) })

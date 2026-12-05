@@ -203,7 +203,7 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 
 - `PluginStore` 的 `plugins` / `subscriptions` 是 Compose `SnapshotStateList`，**只能在主线程读写**。
 - `install()` / `remove()` / `setEnabled()` / `addSubscription()` / `reloadFromDisk()` 内部通过 `onMain {}` 切主线程；网络、文件写入、QuickJS 探测仍留在调用线程（通常是 IO）。
-- 启动自动更新：`scheduleAutoUpdateOnStart()` 延迟 20s（首帧/首屏请求之后再跑），在 daemon + `MIN_PRIORITY` 线程执行；先并行拉订阅、比较版本，再回主线程更新订阅列表，最后逐个 `install()`。
+- 启动自动更新：`scheduleAutoUpdateOnStart()` 按设备档位延迟（LOW 45s / MEDIUM 30s / HIGH 20s，见 8.15），在 daemon + `MIN_PRIORITY` 线程执行；先并行拉订阅、比较版本，再回主线程更新订阅列表，最后逐个 `install()`。
 - 自动更新只更新「已安装」且订阅版本更高的插件，不自动安装新插件；失败保留旧版本。
 - 不要在后台线程直接 `plugins.add/remove` 或改 `subscriptions[i]`。
 
@@ -252,7 +252,7 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 - `RootScreen` 的 TV 分支用 `TVBoxStore.peekHasConfigs(ctx)`（只读 `tvbox_store_v2.json` / `v1`）决定是否显示 TVBox 页签；有配置时延迟 2s 再在 IO 线程创建引擎，从插件/配置页导入后回到根路由会用同一函数刷新页签。
 - `TVBoxStore.boot()` 里的 `engine.preload()` 与 `trimCaches()` 延迟 2.5s，避开首页封面解码与首屏请求。
 - `PluginStore.mediaPolicy()` 只解析 `bundle.idjplugin` 的 manifest（`manifestOf()` + 并发缓存），不再为了图片域名白名单创建 QuickJS 实例；安装/删除/重载时清缓存。
-- 启动自动更新延迟 20s（见 8.3），避免和首屏抢带宽 / CPU。
+- 启动自动更新按档位延迟（见 8.3 / 8.15），避免和首屏抢带宽 / CPU。
 
 ### 8.11 片源插件账号（扫码登录 / 云端同步）
 
@@ -325,3 +325,18 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 - TV 点播不渲染 `CenterTransport`：中央手机式「后退 10 秒 / 播放 / 前进 10 秒」圆钮组只在直播（`if (session.live)`）组合；点播快进快退走遥控左右键与底部菜单，避免电视上出现手机式悬浮按钮。
 - 直播保留 `CenterTransport` 的上一台 / 暂停 / 下一台，因为这是直播真实能力。
 - 播放解析中的 `解析播放列表…` 提示属于播放状态反馈，不属于手机式控件，TV 保留。
+
+### 8.15 P2-C 启动与首屏调度
+
+目标：只压缩电视端「启动 → 可操作」与首屏抢资源，不改焦点链、不改页面顺序、不扩展功能。
+
+- 首帧门禁仍是 `IdjApp.startTvInitialization()`：设置 / 过滤 / 库 / 站点 / 插件索引四项并行完成后才放行首页；这些是首屏依赖，不能再删或延后。
+- `RootScreen` 首屏后的任务全部独立并行，互不等待：
+  - 账号初始化（本地 prefs / WebView 依赖）在 IO 线程；
+  - App 更新检查在 IO 线程，TV 上额外延迟 6 秒，避免和首页第一屏海报 / 列表抢带宽；
+  - 播放器预热仅在非 LOW 档执行；
+  - QuickJS 预热只在「首页第一屏确实是插件」时执行（没有任何非 TVBox 采集站且存在 video/shortdrama 插件），并再延迟 3 秒；CMS 站点排在首页时不做，LOW 档始终不做。
+- CMS 首页不再单独请求一次分类：`FeedGrid` 打开时本就会拉第 1 页并在 `cat.isEmpty() && page == 1` 分支解析缓存分类。此前两处并发请求会让首个列表慢一个完整 RTT。
+- 插件启动自动更新按设备档位延迟：LOW 45 秒 / MEDIUM 30 秒 / HIGH 20 秒，仍是 daemon + `MIN_PRIORITY` 后台线程；TVBox 站点预热与缓存清理继续延迟 2.5 秒。
+- 详情页电视端仍不做红果二次 enrich；中高端设备的选集预热由 `EpisodeCache` 的 inflight 去重，与用户立即点击播放共享同一次解析。
+- 契约测试已同步：`TvDetailFocusQrContractTest` / `TvPluginMaintenanceContractTest` 断言改为「按档位延迟」而不是固定 20 秒。

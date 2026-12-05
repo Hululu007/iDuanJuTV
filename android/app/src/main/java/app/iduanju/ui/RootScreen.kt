@@ -63,7 +63,7 @@ import app.iduanju.ui.profile.ProfileScreen
 import app.iduanju.ui.search.SearchScreen
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Dynamic root pages: 首页 + 我的, plus TVBox only after a TVBox config is imported. */
@@ -84,24 +84,30 @@ fun RootScreen(initialRoute: String? = null) {
     val appInstance = app.iduanju.IdjApp.instance
     var updater by remember { mutableStateOf<app.iduanju.update.AppUpdater?>(null) }
     LaunchedEffect(Unit) {
+        val scope = this
         TvStartupWorkCoordinator.runAfterFirstContent {
             awaitFirstContentReady()
             val perf = app.iduanju.performance.DevicePerformanceProfile.current(appInstance)
-            // 账号与更新检查互不依赖，并行做；两者都失败也不能影响首页。
-            kotlinx.coroutines.coroutineScope {
-                val acc = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { appInstance.hgWebAccount } }
-                val upd = async(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { appInstance.updater.also { updater = it }.autoCheck() }
-                }
-                acc.await(); upd.await()
+            // P2-C：首屏后的任务全部独立并行，任何一个慢（多为更新检查的网络）都不再阻塞其余预热。
+            // 更新器在主线程取（lazy 构造有状态写），网络检查再进 IO；TV 上额外让 6 秒，
+            // 避免和首页第一屏海报 / 站点列表抢带宽。
+            val up = appInstance.updater
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { updater = up }
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                if (isTv) kotlinx.coroutines.delay(6_000)
+                runCatching { up.autoCheck() }
             }
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { appInstance.hgWebAccount } }
             if (isTv && perf.playerWarmupEnabled) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.iduanju.ui.player.PlayerWarmup.run() } }
             }
-            // 预热 QuickJS 原生库：首页首屏若为插件站点，列表请求会现场创建引擎并编译脚本。
-            // LOW 档跳过（低端盒子上预热反而和首屏抢 CPU），其它档在首屏之后提前加载 so。
-            if (isTv && !perf.lowEnd) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // 预热 QuickJS 只在「首页第一屏确实是插件」时进行：CMS 站点排在最前时，
+            // 这次预热纯粹和首屏抢 CPU（P2-C）。LOW 档始终跳过。
+            val pluginFirst = appInstance.cms.visibleSites.none { !it.origin.startsWith("TVBox", true) } &&
+                appInstance.plugins.visible(appInstance.cms.adultUnlocked).any { it.type == "video" || it.type == "shortdrama" }
+            if (isTv && !perf.lowEnd && pluginFirst) {
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.delay(3_000)
                     runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
                 }
             }

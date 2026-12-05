@@ -71,7 +71,8 @@ class TvDetailFocusQrContractTest {
         assertTrue("TVBox 引擎延迟到进入页面之后", root.contains("route == \"tvbox\" && hasTvbox && appInstance.tvboxOrNull == null"))
         assertTrue("TVBox 状态探测不启动引擎", tvboxStore.contains("fun peekHasConfigs(ctx: Context): Boolean"))
         assertTrue("预热与缓存清理推迟", tvboxStore.contains("delay(2_500)"))
-        assertTrue("插件自动更新让出启动带宽", store.contains("Thread.sleep(20_000)"))
+        // P2-C：延迟改为按设备档位（低端 45s / 中端 30s / 高端 20s），仍必须在后台让出首屏。
+        assertTrue("插件自动更新让出启动带宽", store.contains("Thread.sleep(delayMs)") && store.contains("45_000L") && store.contains("20_000L"))
         assertTrue("封面图片策略不再启动 QuickJS", store.contains("manifestOf(id)?.let") && store.contains("private fun manifestOf(id: String)"))
     }
 }

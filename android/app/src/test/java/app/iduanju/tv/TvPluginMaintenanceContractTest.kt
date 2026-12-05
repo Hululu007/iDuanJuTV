@@ -51,7 +51,8 @@ class TvPluginMaintenanceContractTest {
         assertTrue(store.contains("private fun <T> onMain(block: () -> T): T"))
         assertTrue(store.contains("fun scheduleAutoUpdateOnStart()"))
         assertTrue(store.contains("AtomicBoolean(false)"))
-        assertTrue("自动更新让出启动阶段（延迟 20 秒）", store.contains("Thread.sleep(20_000)"))
+        // P2-C：延迟按设备档位（低端 45s / 中端 30s / 高端 20s），仍在后台让出启动阶段。
+        assertTrue("自动更新让出启动阶段（按档位延迟）", store.contains("Thread.sleep(delayMs)") && store.contains("delayMs"))
         assertTrue(store.contains("priority = Thread.MIN_PRIORITY"))
         assertEquals("手机与 TV 两条初始化路径都要启动检查",
             2, Regex("plugins\\.scheduleAutoUpdateOnStart\\(\\)").findAll(app).count())
