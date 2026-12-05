@@ -15,7 +15,7 @@ import app.iduanju.ui.components.LayoutMetrics
 import app.iduanju.ui.components.isTelevision
 
 internal enum class PlayerPanel(val id: String) {
-    Episodes("episodes"), Speed("speed"), Quality("quality"), Tracks("audio"), More("more"), Danmaku("danmaku"), Channels("channels"), Guide("guide");
+    Episodes("episodes"), Speed("speed"), Quality("quality"), Tracks("audio"), More("more"), Danmaku("danmaku"), Channels("channels"), Guide("guide"), Fill("fill");
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }

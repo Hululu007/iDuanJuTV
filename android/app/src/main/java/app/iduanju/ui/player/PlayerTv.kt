@@ -246,20 +246,14 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     val lineValue = if (n > 1 && i >= 0) "${i + 1}/$n" else null
     val meta = remember(session.episode?.media) { session.episode?.let { ChannelMeta.of(it) } }
     val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
-    // WebHTV view_control_live_action.xml：配置 · 直播源 · 播放 · 播放器 · 播放参数 · 倍速 · 画面 · 线路 · 音轨字幕 · 换源
-    TvTextChip("配置", ui.panel == PlayerPanel.More, enabled, first) { ui.toggle(PlayerPanel.More) }
-    TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
     TvTextChip(if (session.playing) "暂停" else "播放", false, enabled) { session.togglePlay(); ui.showChrome = true }
-    if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
-    TvTextChip("播放器", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
-    TvTextChip("播放参数", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
-    TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
-    TvTextChip(lineValue?.let { "线路 $it" } ?: "线路", ui.panel == PlayerPanel.Quality, enabled && n > 0) {
+    TvTextChip(lineValue?.let { "线路 $it" } ?: "线路", ui.panel == PlayerPanel.Quality, enabled && n > 0, first) {
         if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry()
     }
-    TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
+    TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.panel == PlayerPanel.Fill, enabled) { ui.toggle(PlayerPanel.Fill) }
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
-    TvTextChip("换源", false, enabled) { session.switchSource() }
+    if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
+    TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
 }
 
 @Composable
