@@ -247,6 +247,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     override fun onLowMemory() {
         super.onLowMemory()
         app.iduanju.data.Catalog.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        app.iduanju.ui.player.EpisodeCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
         app.iduanju.ui.components.LoadingGate.clear()
         app.iduanju.ui.player.PlayerSession.onMemoryPressure(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
