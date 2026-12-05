@@ -19,6 +19,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     val hgWebAccount: app.iduanju.data.HongguoWebAccount by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.data.HongguoWebAccount(this) }
     lateinit var library: LibraryStore
         private set
+    /** 未初始化时返回 null（电视端启动是后台分阶段完成的），避免其它模块直接踩 lateinit。 */
+    val libraryOrNull: LibraryStore? get() = if (::library.isInitialized) library else null
     lateinit var cms: app.iduanju.data.CMSStore
     /**
      * TVBox 引擎很重（LocalServer、缓存索引、脚本运行时）。电视端只在真正进入 TVBox 时才创建，
@@ -31,6 +33,12 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         }
     /** 已经创建的 TVBox 实例；不要在只读场景（如封面图片策略）里为了它触发创建。 */
     val tvboxOrNull: app.iduanju.tvbox.TVBoxStore? get() = tvboxInstance
+    /**
+     * 电视端入口专用：在 IO 线程创建 TVBox（构造很重），失败以 Result 返回而不是把异常抛到主线程。
+     * Compose 组合期绝不能直接读 [tvbox]。
+     */
+    suspend fun tvboxAsync(): Result<app.iduanju.tvbox.TVBoxStore> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { tvbox } }
     lateinit var plugins: app.iduanju.plugin.PluginStore
         private set
     /** 片源插件账号（扫码登录 / 云端历史与收藏）；首次使用时创建，避免拖慢首帧。 */

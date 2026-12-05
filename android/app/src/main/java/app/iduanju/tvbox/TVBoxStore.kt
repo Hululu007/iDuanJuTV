@@ -204,7 +204,8 @@ class TVBoxStore(private val ctx: Context) {
     } catch (e: Exception) { TVBoxRepo(record, TVBoxConfig(), SpiderErrors.text(e)) }
 
     private fun importWatches(list: List<LegacyWatch>) {
-        val lib = app.iduanju.IdjApp.instance.library
+        // 电视端 library 是启动门禁里后台创建的；极端时序下可能还没就绪，不能因此把整个进程带崩。
+        val lib = app.iduanju.IdjApp.instance.libraryOrNull ?: return
         list.sortedBy { it.updatedAt }.forEach { w ->
             if (lib.progress(w.sid) == null) lib.record(app.iduanju.data.WatchProgress(w.sid, w.title, w.cover, w.episodeIndex, w.episodeIndex + 1, w.positionMs / 1000.0, w.durationMs / 1000.0, w.updatedAt))
         }

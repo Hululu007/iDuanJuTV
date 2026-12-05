@@ -86,7 +86,28 @@ private val DockSpace = 112.dp
 /** TVBox tab: 点播 / 直播, the current site or live source, search, categories and posters. Playback always goes through the shared detail page and player. */
 @Composable
 fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit, onPlay: (sid: String, index: Int) -> Unit) {
-    val store = IdjApp.instance.tvbox
+    // 电视端：TVBoxStore 构造很重（引擎/脚本运行时/嗅探器）。绝不能在 Compose 组合期同步创建，
+    // 否则低端盒子在首屏阶段点 TVBox 会卡死或被系统直接杀掉；创建失败也只显示错误卡，不让进程退出。
+    val app = IdjApp.instance
+    val store = if (!LocalTvMode.current) app.tvbox else app.tvboxOrNull
+    var attempt by remember { mutableIntStateOf(0) }
+    var createError by remember { mutableStateOf<String?>(null) }
+    if (store == null || !store.loaded) {
+        LaunchedEffect(attempt) {
+            if (store == null && createError == null) {
+                app.tvboxAsync().onFailure { createError = it.message?.takeIf { m -> m.isNotBlank() } ?: "TVBox 初始化失败" }
+                attempt++
+            }
+        }
+        DSPage {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val err = createError
+                if (err != null) TvEmpty("TVBox 初始化失败", err, "重试", onAction = { createError = null; attempt++ })
+                else TvSpinner(26)
+            }
+        }
+        return
+    }
     val model = viewModel<TVBoxHubModel>()
     val isTv = LocalTvMode.current
     val adult = IdjApp.instance.cms.adultUnlocked
@@ -146,7 +167,11 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
                         else VodSection(model, repo, site, sites, onOpenDetail, onPlay, isTv = isTv, onTrust = { asking = true })
                     } else {
                         if (live == null) TvEmpty("没有直播源", "当前配置没有启用的直播列表。", "去配置管理", onAction = onOpenConfig)
-                        else key(live.uid) { LiveSection(model.live(live.uid), live, onPlay) }
+                        else key(live.uid) { LiveSection(model.live(live.uid), live) { sid, ep ->
+                            // 返回页后重新取一次直播列表/状态；只影响当前直播源，不动其它页和焦点链。
+                            model.invalidateLive(live.uid)
+                            onPlay(sid, ep)
+                        } }
                     }
                 }
             }

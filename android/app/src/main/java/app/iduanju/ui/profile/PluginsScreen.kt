@@ -163,10 +163,14 @@ fun PluginsScreen(onBack: () -> Unit) {
             val n = r.sub.plugins.count { store.entryVisible(it.type, it.name, it.id) }
             "已添加订阅（$n 个插件 / ${r.sub.cms.size} 个采集站），在下方按需安装"
         }
-        is PluginStore.Pasted.TVBox -> when (val t = withContext(Dispatchers.Main) { IdjApp.instance.tvbox.importText(r.source) }) {
-            is ImportResult.Imported -> "已导入 TVBox 配置「${t.repo.name}」（${t.repo.sites.size} 个站点 / ${t.repo.lives.size} 个直播），在 TVBox 页使用"
-            is ImportResult.Depot -> "已添加多仓「${t.depot.name}」（${t.depot.entries.size} 个配置），在 TVBox 页选择"
-            is ImportResult.Attachment -> "已保存「${t.name}」，供本地 TVBox 配置引用"
+        // TVBox 构造很重：先在 IO 线程创建，再回主线程导入并更新 UI 状态（手机行为不变）。
+        is PluginStore.Pasted.TVBox -> {
+            val tv = withContext(Dispatchers.IO) { IdjApp.instance.tvbox }
+            when (val t = withContext(Dispatchers.Main) { tv.importText(r.source) }) {
+                is ImportResult.Imported -> "已导入 TVBox 配置「${t.repo.name}」（${t.repo.sites.size} 个站点 / ${t.repo.lives.size} 个直播），在 TVBox 页使用"
+                is ImportResult.Depot -> "已添加多仓「${t.depot.name}」（${t.depot.entries.size} 个配置），在 TVBox 页选择"
+                is ImportResult.Attachment -> "已保存「${t.name}」，供本地 TVBox 配置引用"
+            }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

@@ -319,6 +319,9 @@ class TVBoxHubModel : ViewModel() {
         search.clear()
     }
 
+    /** 返回直播页时丢弃旧 LivePane，避免继续展示/复用播放器离开前的失效列表状态。 */
+    fun invalidateLive(uid: String) { lives.remove(uid) }
+
     fun site(uid: String): SitePane = sites.getOrPut(uid) { if (sites.size >= 8) sites.remove(sites.keys.first()); SitePane(viewModelScope, uid) }
     fun live(uid: String): LivePane = lives.getOrPut(uid) { if (lives.size >= 6) lives.remove(lives.keys.first()); LivePane(viewModelScope, uid) }
 

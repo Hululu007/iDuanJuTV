@@ -79,7 +79,28 @@ private class DepotPick(val depot: DepotRecord, /** The persisted depot entries 
 fun TVBoxConfigScreen(onBack: () -> Unit) {
     val c = IdjThemeColors
     val isTv = LocalTvMode.current
-    val store = IdjApp.instance.tvbox
+    // 与 Hub 相同：不在组合期同步构造，低端盒子首屏点进配置页也不会被拖死。
+    val app = IdjApp.instance
+    val store = if (!isTv) app.tvbox else app.tvboxOrNull
+    var attempt by remember { mutableIntStateOf(0) }
+    var createError by remember { mutableStateOf<String?>(null) }
+    if (store == null || !store.loaded) {
+        LaunchedEffect(attempt) {
+            if (store == null && createError == null) {
+                app.tvboxAsync().onFailure { createError = it.message?.takeIf { m -> m.isNotBlank() } ?: "TVBox 初始化失败" }
+                attempt++
+            }
+        }
+        Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
+            val err = createError
+            if (err != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(err, color = c.secondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                PillButton("重试", onClick = { createError = null; attempt++ })
+                MiniButton("返回", onBack)
+            } else TvSpinner(26)
+        }
+        return
+    }
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()

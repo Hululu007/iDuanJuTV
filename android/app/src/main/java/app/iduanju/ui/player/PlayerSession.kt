@@ -585,6 +585,15 @@ class PlayerSession internal constructor(
             delay(((if (live) LIVE_FIRST_FRAME_MS else FIRST_FRAME_MS) - (System.currentTimeMillis() - openedAt)).coerceAtLeast(MIN_FIRST_FRAME_MS))
             if (firstFrame || !mediaReady || playsUnseen()) return@launch
             if (failover(if (live) "信号较慢" else "加载较慢")) return@launch
+            // 单源直播没有可切换的线路：先强制重新取流一次（旧地址可能已过期，或首次连接被源站拒绝），
+            // 再进入最后等待。否则单源频道经常在首帧前就被判死，直接弹错误页。
+            if (live && streams.size <= 1 && !multiLine && liveRetries < 1) {
+                liveRetries++
+                hint = "信号较慢，正在重新连接…"
+                delay(800)
+                load(null, forceResolve = true)
+                return@launch
+            }
             // Nothing else to try: give the only source more time before giving up.
             delay(LAST_CHANCE_MS)
             if (!firstFrame && mediaReady && !playsUnseen()) {
@@ -729,7 +738,10 @@ class PlayerSession internal constructor(
             load(resumeAnchor(), forced = next)
             return
         }
-        if (multiLine) selectLine((lineIndex + direction).mod(lines.size)) else retry()
+        if (multiLine) { selectLine((lineIndex + direction).mod(lines.size)); return }
+        // 只有一条线路时，直播左右键不应触发重新取流：那会把本来正常的单源频道打断成错误页。
+        if (error == null) { hint = "当前只有一条线路"; return }
+        retry()
     }
 
     private fun onFailed(e: PlaybackException) {
@@ -781,7 +793,9 @@ class PlayerSession internal constructor(
             else -> "播放失败"
         }
         if (failover(reason)) return
-        if (live && firstFrame) { reconnect(); return }
+        // 直播无论是否出过画面都先原地重连（单源频道没有别的线路可切），
+        // reconnect() 内部最多 3 次，之后才报「信号源暂时不可用」。
+        if (live) { reconnect(); return }
         fail(
             when {
                 generateSequence<Throwable>(e) { it.cause }.any { it is app.iduanju.tvbox.LanRefused } -> app.iduanju.core.tvbox.TVBoxEngine.LAN_REFUSED

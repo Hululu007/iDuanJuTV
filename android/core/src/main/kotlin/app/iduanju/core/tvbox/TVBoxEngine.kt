@@ -489,8 +489,15 @@ class TVBoxEngine(private val net: TVBoxNet, private val platform: TVBoxPlatform
         if (streams.isEmpty()) throw refused ?: ProviderException.unsupported("频道没有播放地址")
         if (!sniff) return@withContext HGResolvedVideo(ep.vid, url = streams.first().url, streams = streams)
         val first = streams.first()
-        val found = platform.sniffer.sniff(SniffRequest(first.url, first.headers, listOf(J.str(o.opt("click"))).filter { it.isNotEmpty() }, ref.repo.config.rules, ref.repo.config.ads, ref.repo.allowPrivate))
-        val real = stream(ref.repo, "tvl0", first.quality.orEmpty(), TVBoxUrl.vod(found.url), found.headers, emptyList(), format) ?: throw ProviderException.upstream("没有嗅探到播放地址")
+        // 嗅探失败（页面改版 / WebView 超时 / 源站拒绝二次连接）时回退到已经校验过的直链，
+        // 不要把本来可以播的单源频道判成错误。
+        val found = try {
+            platform.sniffer.sniff(SniffRequest(first.url, first.headers, listOf(J.str(o.opt("click"))).filter { it.isNotEmpty() }, ref.repo.config.rules, ref.repo.config.ads, ref.repo.allowPrivate))
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (found == null || found.url.isBlank()) return@withContext HGResolvedVideo(ep.vid, url = first.url, streams = streams)
+        val real = try {
+            stream(ref.repo, "tvl0", first.quality.orEmpty(), TVBoxUrl.vod(found.url), found.headers, emptyList(), format)
+        } catch (e: CancellationException) { throw e } catch (_: ProviderException) { null } ?: return@withContext HGResolvedVideo(ep.vid, url = first.url, streams = streams)
         HGResolvedVideo(ep.vid, url = real.url, streams = listOf(real) + streams.drop(1))
     }
 

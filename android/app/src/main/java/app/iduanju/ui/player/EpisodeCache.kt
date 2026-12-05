@@ -120,8 +120,12 @@ object EpisodeCache {
         return Playable(f.absolutePath, parts.getOrNull(1)?.takeIf { it != "q" }, parts.getOrNull(2).orEmpty(), true)
     }
 
-    /** The streams of an episode that was already resolved and is still valid. */
-    fun peekResolved(ep: HGEpisode): HGResolvedVideo? = resolved[key(ep)]?.takeIf { it.fresh(RESOLVE_TTL_MS) }?.value
+    /**
+     * The streams of an episode that was already resolved and is still valid.
+     * 直播地址通常带时效签名 / 单连接限制，不能复用：返回首页再进同一个频道必须重新取流。
+     */
+    fun peekResolved(ep: HGEpisode): HGResolvedVideo? =
+        if (TVBoxId.isLive(ep.vid)) null else resolved[key(ep)]?.takeIf { it.fresh(RESOLVE_TTL_MS) }?.value
 
     /** Decoded first video frame, for instant swipe-back and next-episode previews. */
     fun peekFirstFrame(vid: String): android.graphics.Bitmap? = synchronized(firstFrames) { firstFrames.get(vid) }
@@ -148,10 +152,11 @@ object EpisodeCache {
 
     fun resolve(ep: HGEpisode, force: Boolean = false): Deferred<HGResolvedVideo> = synchronized(resolving) {
         val k = key(ep)
-        if (force) resolved.remove(k) else peekResolved(ep)?.let { return@synchronized CompletableDeferred(it) }
+        val live = TVBoxId.isLive(ep.vid)
+        if (force || live) resolved.remove(k) else peekResolved(ep)?.let { return@synchronized CompletableDeferred(it) }
         resolving[k]?.task?.takeIf { it.isActive } ?: scope.async(start = CoroutineStart.LAZY) {
             val r = if (TVBoxId.isTVBox(ep.vid)) runInterruptible { app.iduanju.data.Catalog.resolve(ep) } else app.iduanju.data.Catalog.resolve(ep)
-            r.also { if (it.streams.isNotEmpty()) resolved[k] = Stamped(it) }
+            r.also { if (it.streams.isNotEmpty() && !live) resolved[k] = Stamped(it) }
         }.also { task ->
             val entry = Resolving(ep.vid, task)
             resolving[k] = entry
