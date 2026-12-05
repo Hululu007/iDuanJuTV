@@ -179,7 +179,7 @@ internal fun TvConsole(
 private fun RowScope.TvVodRow(session: PlayerSession, ui: PlayerUi, enabled: Boolean, first: FocusRequester?) {
     val dm = session.danmakuCapable
     val showIntro by remember(session) { derivedStateOf { session.clock.pos < 15_000 && session.clock.dur > 45_000 } }
-    // 顺序对齐 WebHTV view_control_vod_action.xml；仅保留本项目有真实动作的项目。
+    // 直播行（用户确认顺序）：播放/暂停 · 线路 · 画面 · 音轨字幕 · 节目单(EPG) · 直播源 · 换源。
     // 下一集 · 上一集 · 选集 · 重置 · 换源 · 播放器 · 播放参数 · 倍速 · 画面 · 音轨字幕 · 弹幕 · 片头
     val hasPrev = if (session.queued) false else session.hasPrev
     val hasNext = if (session.queued) false else session.hasNext
@@ -230,6 +230,10 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
     if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
     TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
+    // WebHomeTV 的「换源」在直播菜单行保留（频道内已有多线路时左右键也能换）。
+    TvTextChip("换源", ui.panel == PlayerPanel.Quality, enabled && session.canSwitchSource) {
+        session.switchSource(1)
+    }
 }
 
 @Composable

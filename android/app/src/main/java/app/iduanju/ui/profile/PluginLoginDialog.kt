@@ -112,7 +112,9 @@ fun PluginLoginDialog(
             errorText = (e as? app.iduanju.core.plugin.PluginException)?.friendly ?: (e.message ?: "获取二维码失败")
             return@LaunchedEffect
         }
-        qrBitmap = session.qrImageBase64?.let(::decodeBase64Bitmap)
+        // 二维码可能很大，TV 低端机直接主线程 BitmapFactory.decodeByteArray 会慢甚至 OOM；
+        // 限尺寸 + IO 线程解码，避免登录弹窗把应用拖死。
+        qrBitmap = session.qrImageBase64?.let { withContext(Dispatchers.IO) { decodeBase64Bitmap(it) } }
         qrUrl = if (qrBitmap == null) session.qrUrl else null
         loading = false
         statusText = "请使用对应官方 App 扫码并在手机上确认登录"
@@ -219,5 +221,14 @@ fun PluginLoginDialog(
 
 private fun decodeBase64Bitmap(b64: String): Bitmap? = runCatching {
     val bytes = Base64.decode(b64, Base64.DEFAULT)
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    if (bytes.isEmpty()) return@runCatching null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val target = 512 // 展示区域最大 248dp * 2 字体缩放，足够扫码
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= target || bounds.outHeight / (sample * 2) >= target) sample *= 2
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.RGB_565 // TV 盒子内存紧张，二维码不需要 alpha
+    })
 }.getOrNull()

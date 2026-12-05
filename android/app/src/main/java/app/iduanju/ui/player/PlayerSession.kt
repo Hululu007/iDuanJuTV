@@ -665,7 +665,10 @@ class PlayerSession internal constructor(
             return true
         }
         triedLines.add(lineIndex)
-        val other = lines.indices.firstOrNull { it !in triedLines && epIndex in lines[it].episodes.indices } ?: return false
+        // 自动换线增强：MAX_AUTO_SWITCHES 只约束「自动尝试总次数」；
+        // 只要还有未试过的线路且本次会话还没耗尽机会就继续切换（原来只允许一次换线机会）。
+        val other = lines.indices.firstOrNull { it !in triedLines && epIndex in lines[it].episodes.indices }
+            ?: return false
         autoSwitches++
         val failed = line?.name.orEmpty()
         switchLine(other)
