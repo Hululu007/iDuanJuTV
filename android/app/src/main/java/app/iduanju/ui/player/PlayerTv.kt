@@ -82,14 +82,6 @@ internal fun TvSideRail(session: PlayerSession, ui: PlayerUi, enabled: Boolean, 
             Icons.Filled.Info, "播放信息", true, 44.dp, 21.dp,
             tint = if (ui.showTech) pc.accent else Color.White,
         ) { ui.showTech = !ui.showTech }
-        CircleBtn(
-            if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (ui.locked) "解锁" else "锁定", enabled, 44.dp, 21.dp,
-            tint = if (ui.locked) pc.accent else Color.White,
-        ) {
-            ui.locked = !ui.locked
-            ui.showChrome = true
-            session.hint = if (ui.locked) "已锁定，按确认解锁" else "已解锁"
-        }
         if (session.danmakuCapable && !session.channelList) {
             CircleBtn(
                 Icons.Filled.ChatBubbleOutline, "弹幕", enabled, 44.dp, 21.dp,
@@ -120,22 +112,6 @@ internal fun TvSideRail(session: PlayerSession, ui: PlayerUi, enabled: Boolean, 
                 ) { session.detail?.let { lib.toggleFavorite(session.seriesId, it.title, it.cover) } }
             }
         }
-    }
-}
-
-/** 锁屏后唯一可见、可聚焦的解锁入口。 */
-@Composable
-internal fun TvLockedBadge(ui: PlayerUi, focus: FocusRequester, modifier: Modifier = Modifier) {
-    Row(
-        modifier.statusBarsPadding().padding(26.dp).clip(CircleShape).background(Color.Black.copy(0.46f))
-            .focusRequester(focus).tvFocusHighlight(radius = 22.dp)
-            .pressClick(0.92f, label = "解锁") { ui.locked = false; ui.showChrome = true }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Lock, null, tint = IdjDarkColors.accent, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("已锁定 · 按确认解锁", color = Color.White.copy(0.86f), fontSize = 14.sp)
     }
 }
 

@@ -60,9 +60,12 @@ class TvPlayerFongMiContractTest {
     }
 
     @Test
-    fun lockHasDedicatedUnlockTarget_onTv() {
-        assertTrue(screen.contains("if (isTv && ui.locked) TvLockedBadge(ui, unlockFocus"))
-        assertTrue(screen.contains("unlockFocus.requestFocus()"))
+    fun tvHasNoLockControl_phoneKeepsIt() {
+        // 纯 TV：锁屏是手机交互，TV 侧栏与播放层都不再提供锁屏入口。
+        assertTrue(!tv.contains("TvLockedBadge"))
+        assertTrue(!tv.contains("\"锁定\""))
+        assertTrue(!screen.contains("TvLockedBadge("))
+        assertTrue("手机/平板锁屏按钮保留", screen.contains("if (!LocalTvMode.current && (dims.wide || ui.locked)"))
         assertTrue(screen.contains("if (nativeCode == AndroidKeyEvent.KEYCODE_MENU) {"))
     }
 

@@ -38,7 +38,11 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // P2-A：R8 压缩 + 资源裁剪。release 是唯一发布形态，debug 保持不压缩以维持开发迭代速度。
+            // 反射边界（TVBox csp jar / QuickJS JNI / Chaquopy / FFmpeg 扩展渲染器）见 proguard-rules.pro。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) "debug" else "distribution")
         }
         debug {

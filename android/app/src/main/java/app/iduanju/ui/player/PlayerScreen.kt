@@ -320,12 +320,7 @@ private fun PlayerStage(
             )
             // TV 播放操作统一收敛到底部 WebHTV 风格控制区，避免手机式侧栏形成第二套焦点域。
         }
-        // 锁屏后只保留一个可聚焦的解锁入口，避免遥控在隐藏控件里找不到焦点。
-        val unlockFocus = remember { FocusRequester() }
-        LaunchedEffect(isTv, ui.locked) {
-            if (isTv && ui.locked) { delay(60); runCatching { unlockFocus.requestFocus() } }
-        }
-        if (isTv && ui.locked) TvLockedBadge(ui, unlockFocus, Modifier.align(Alignment.TopEnd))
+        // 锁屏是手机 / 平板交互：TV 端不提供锁屏入口（已从侧栏移除），这里也保持无锁状态。
         // Screen lock is a phone/tablet interaction; TV hides the lock control entirely.
         if (!LocalTvMode.current && (dims.wide || ui.locked) && ui.panel == null && present) Box(Modifier.align(Alignment.CenterStart).padding(start = dims.pad).graphicsLayer { this.alpha = fade.value }) {
             CircleBtn(if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (ui.locked) "解锁" else "锁屏", ui.showChrome, dims.button, dims.buttonIcon,
