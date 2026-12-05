@@ -149,18 +149,27 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             android.util.Log.i("IDJ-Startup", "$name ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
         }
         stage("settings") { settings = SettingsStore(this) }
-        stage("content-filter") {
-            contentFilter = app.iduanju.data.ContentFilterStore(this)
-            contentFilter.apply()
-        }
         HGPlayerDevice.storageDir = filesDir
         app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
         HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
-        stage("library") { library = LibraryStore(this) }
-        stage("cms") { cms = app.iduanju.data.CMSStore(this) }
-        stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) }
-        plugins.scheduleAutoUpdateOnStart()
-        scheduleWebDavAutoSync()
+        // 这四个互相无依赖（各自只读自己的 SharedPreferences），并发初始化比串行快得多；
+        // 低端盒子上串行四次的 SharedPreferences 首次磁盘读是启动慢的主因之一。
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+            Thread(r, "idj-tv-init-pool").apply { priority = Thread.NORM_PRIORITY - 1 }
+        }
+        try {
+            val jobs = listOf(
+                pool.submit { stage("content-filter") { contentFilter = app.iduanju.data.ContentFilterStore(this); contentFilter.apply() } },
+                pool.submit { stage("library") { library = LibraryStore(this) } },
+                pool.submit { stage("cms") { cms = app.iduanju.data.CMSStore(this) } },
+                pool.submit { stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) } },
+            )
+            jobs.forEach { it.get() }
+        } finally {
+            pool.shutdown()
+        }
+        // 首帧依赖（设置 / 过滤 / 库 / 站点 / 插件索引）已就绪；下面这些都与首帧无关，
+        // 挪到首帧放行之后再做，避免拖慢“正在载入…”的等待时间。
         app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
         app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
         // Keep construction behind lazy properties. Home/feed services initialize after the TV frame is usable.
@@ -179,6 +188,10 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
                 android.util.Log.i("IDJ-Startup", "TV stores ready in ${elapsed}ms")
                 // Publish the first usable frame before background hydration of non-home services.
                 postStartup(generation, TvStartupState.Ready, null)
+                // 首帧放行之后再做后台维护：插件自动更新、WebDAV 自动同步。
+                // 全部与首帧无关，串在关键路径上只会让用户多等几秒。
+                runCatching { plugins.scheduleAutoUpdateOnStart() }
+                scheduleWebDavAutoSync()
             } catch (e: Throwable) {
                 android.util.Log.e("IDJ-Startup", "TV store initialization failed", e)
                 postStartup(generation, TvStartupState.Failed, e.message ?: "初始化失败")

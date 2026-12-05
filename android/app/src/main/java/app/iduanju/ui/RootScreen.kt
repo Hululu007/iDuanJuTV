@@ -63,6 +63,7 @@ import app.iduanju.ui.profile.ProfileScreen
 import app.iduanju.ui.search.SearchScreen
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlin.math.roundToInt
 
 /** Dynamic root pages: 首页 + 我的, plus TVBox only after a TVBox config is imported. */
@@ -85,14 +86,24 @@ fun RootScreen(initialRoute: String? = null) {
     LaunchedEffect(Unit) {
         TvStartupWorkCoordinator.runAfterFirstContent {
             awaitFirstContentReady()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { appInstance.hgWebAccount }
-                runCatching { appInstance.updater.also { updater = it }.autoCheck() }
+            val perf = app.iduanju.performance.DevicePerformanceProfile.current(appInstance)
+            // 账号与更新检查互不依赖，并行做；两者都失败也不能影响首页。
+            kotlinx.coroutines.coroutineScope {
+                val acc = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { appInstance.hgWebAccount } }
+                val upd = async(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { appInstance.updater.also { updater = it }.autoCheck() }
+                }
+                acc.await(); upd.await()
             }
-            if (isTv && app.iduanju.performance.DevicePerformanceProfile.current(appInstance).playerWarmupEnabled) {
+            if (isTv && perf.playerWarmupEnabled) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
-                // 预热 QuickJS 原生库：首次进插件站点时省掉一次 native so 加载（LOW 档跳过）。
-                runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
+            }
+            // 预热 QuickJS 原生库：首页首屏若为插件站点，列表请求会现场创建引擎并编译脚本。
+            // LOW 档跳过（低端盒子上预热反而和首屏抢 CPU），其它档在首屏之后提前加载 so。
+            if (isTv && !perf.lowEnd) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
+                }
             }
         }
     }
@@ -369,7 +380,9 @@ fun RootScreen(initialRoute: String? = null) {
 /** Let the initial route and its first content frame settle before running optional network/native warm-up. */
 private suspend fun awaitFirstContentReady() {
     withFrameNanos { }
-    repeat(30) { withFrameNanos { } }
+    // 首帧之后多等几帧，让首页布局与第一屏请求先跑起来；低端盒子不必等满 30 帧。
+    val frames = if (app.iduanju.performance.DevicePerformanceProfile.currentOrHigh().lowEnd) 6 else 30
+    repeat(frames) { withFrameNanos { } }
 }
 
 /** 首帧之后才执行的次要启动任务协调器：低内存设备跳过播放器预热等昂贵动作。 */
