@@ -34,6 +34,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.delay
 import app.iduanju.core.hongguo.HGStream
 import app.iduanju.core.hongguo.HGStreamKind
 import app.iduanju.ui.components.DS
@@ -55,11 +59,15 @@ import app.iduanju.ui.components.GlassStyle
 import app.iduanju.ui.components.GlassStylePref
 import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.OptionChip
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.detail.EpisodeGroups
 import app.iduanju.ui.theme.IdjDarkColors
 import com.kyant.backdrop.Backdrop
+
+/** TV：当前面板首个可聚焦容器的焦点请求器，由 [PanelHost] 提供，面板内部首项挂接。 */
+private val LocalPanelFirstFocus = staticCompositionLocalOf { FocusRequester() }
 
 /**
  * The one settings sheet: 选集 / 倍速 / 画质 / 音轨字幕 / 更多 / 弹幕设置 / 频道. Tablets get a centred floating glass
@@ -72,6 +80,16 @@ internal fun BoxScope.PanelHost(
     onSwitchSeries: (String) -> Unit, onCopyTitle: () -> Unit,
 ) {
     val open = ui.panel
+    // TV：面板打开后把初始焦点送进面板首项；否则焦点仍停留在底部控制条，遥控方向键进不了面板内部。
+    val panelFirstFocus = remember { FocusRequester() }
+    val wasOpen = remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        if (open != null && !wasOpen.value) {
+            delay(180)
+            runCatching { panelFirstFocus.requestFocus() }
+        }
+        wasOpen.value = open != null
+    }
     val last = remember { arrayOfNulls<PlayerPanel>(1) }
     if (open != null) last[0] = open
     val shown = last[0]
@@ -82,6 +100,7 @@ internal fun BoxScope.PanelHost(
     if (!inPip && open != null) Box(Modifier.fillMaxSize()
         .background(if (dims.tablet && open != PlayerPanel.Danmaku) Color.Black.copy(0.30f) else Color.Transparent)
         .pointerInput(Unit) { detectTapGestures { ui.panel = null } })
+    CompositionLocalProvider(LocalPanelFirstFocus provides panelFirstFocus) {
     AnimatedVisibility(
         !inPip && open != null,
         when {
@@ -123,6 +142,7 @@ internal fun BoxScope.PanelHost(
             }
         }
     }
+    }
 }
 
 private fun panelName(p: PlayerPanel?): String = when (p) {
@@ -147,6 +167,7 @@ private fun PanelLabel(text: String) =
 internal fun PanelRow(title: String, detail: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val pc = IdjDarkColors
     Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(RoundedCornerShape(12.dp)).background(if (on) pc.accentSoft else Color.Transparent)
+        .tvPanelFirst()
         .pressClick(0.98f, enabled = enabled, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = if (on) pc.accent else Color.White, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -182,10 +203,10 @@ internal fun ColumnScope.EpisodesPanel(session: PlayerSession, onPick: (Int) -> 
     val seasons = remember(d.relatedSeries) {
         d.relatedSeries.map { it to app.iduanju.core.hongguo.SeasonParser.seasonNo(it.title) }.distinctBy { it.second }.sortedByDescending { it.second }
     }
-    if (seasons.size > 1) ChipScroller(Modifier.padding(top = 12.dp)) {
+    if (seasons.size > 1) ChipScroller(Modifier.padding(top = 12.dp).tvPanelFirst()) {
         seasons.forEach { (s, n) -> OptionChip("第 $n 季", s.seriesId == d.seriesId, onMedia = true) { if (s.seriesId != d.seriesId) onSeason(s.seriesId) } }
     }
-    if (session.multiLine) ChipScroller(Modifier.padding(top = 12.dp)) {
+    if (session.multiLine) ChipScroller(Modifier.padding(top = 12.dp).tvPanelFirst()) {
         session.lines.forEachIndexed { i, l -> if (l.episodes.isNotEmpty()) OptionChip(l.name.ifBlank { "线路 ${i + 1}" }, i == session.currentLineIndex, onMedia = true, minHeight = 30.dp) { session.selectLine(i) } }
     }
     val ranges = remember(total) { EpisodeGroups.ranges(total) }
@@ -194,7 +215,7 @@ internal fun ColumnScope.EpisodesPanel(session: PlayerSession, onPick: (Int) -> 
         (if (reversed) ranges.indices.reversed() else ranges.indices).forEach { r -> OptionChip(EpisodeGroups.label(ranges[r], eps), r == group, onMedia = true, minHeight = 28.dp) { group = r } }
     }
     val cells = remember(eps, group, reversed) { ranges.getOrNull(group)?.toList().orEmpty().let { if (reversed) it.reversed() else it } }
-    AnimatedContent(cells, Modifier.weight(1f, fill = false), label = "eps", transitionSpec = { fadeIn(DS.select()) togetherWith fadeOut(DS.select()) }) { list ->
+    AnimatedContent(cells, Modifier.weight(1f, fill = false).tvPanelFirst(), label = "eps", transitionSpec = { fadeIn(DS.select()) togetherWith fadeOut(DS.select()) }) { list ->
         val grid = rememberLazyGridState(initialFirstVisibleItemIndex = list.indexOf(current).coerceAtLeast(0))
         LazyVerticalGrid(if (textual) GridCells.Adaptive(96.dp) else GridCells.Adaptive(52.dp), Modifier.fillMaxWidth().padding(top = 12.dp), state = grid,
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -209,6 +230,13 @@ internal fun ColumnScope.EpisodesPanel(session: PlayerSession, onPick: (Int) -> 
 @Composable
 private fun ChipScroller(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+
+/** TV：把面板首项焦点请求器挂到第一个可聚焦容器（chips 行或集数网格）。手机端零成本。 */
+@Composable
+private fun Modifier.tvPanelFirst(): Modifier {
+    if (!LocalTvMode.current) return this
+    return this.focusRequester(LocalPanelFirstFocus.current)
+}
 
 // ── 倍速 / 画质 / 音轨字幕 ────────────────────────────────────────────────────────────────────────────────
 
