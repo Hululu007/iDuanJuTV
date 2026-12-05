@@ -91,6 +91,8 @@ fun RootScreen(initialRoute: String? = null) {
             }
             if (isTv && app.iduanju.performance.DevicePerformanceProfile.current(appInstance).playerWarmupEnabled) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
+                // 预热 QuickJS 原生库：首次进插件站点时省掉一次 native so 加载（LOW 档跳过）。
+                runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
             }
         }
     }
@@ -254,7 +256,6 @@ fun RootScreen(initialRoute: String? = null) {
                                 onOpenDetail = { nav.navigate(Routes.detail(it)) },
                                 onSearch = { nav.navigate("search") },
                                 onPlay = { nav.navigate(Routes.player(it, 0)) },
-                                onOpenManga = { nav.navigate("manga/" + android.net.Uri.encode(it)) },
                             )
                         }
                         composable("tvbox") {

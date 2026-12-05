@@ -211,6 +211,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         app.iduanju.data.Catalog.trimMemory(level)
+        app.iduanju.ui.player.EpisodeCache.trimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             app.iduanju.ui.components.LoadingGate.clear()
             // Coil 的磁盘缓存保留；只释放可重建的 Bitmap 内存。
