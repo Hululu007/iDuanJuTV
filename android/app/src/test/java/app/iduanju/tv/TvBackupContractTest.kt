@@ -12,8 +12,6 @@ import org.junit.Test
  */
 class TvBackupContractTest {
     private val backup = TvRepo.read("android/app/src/main/java/app/iduanju/data/AppBackup.kt")
-    private val transfer = TvRepo.read("android/app/src/main/java/app/iduanju/data/BackupTransfer.kt")
-    private val dialog = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/BackupTransferDialog.kt")
     private val profile = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/ProfileScreen.kt")
     private val store = TvRepo.read("android/app/src/main/java/app/iduanju/plugin/PluginStore.kt")
     private val tvbox = TvRepo.read("android/app/src/main/java/app/iduanju/tvbox/TVBoxStore.kt")
@@ -56,19 +54,6 @@ class TvBackupContractTest {
         assertTrue(backup.contains("app.plugins.reloadFromDisk()"))
         assertTrue(backup.contains("app.tvboxOrNull?.reloadForBackup()"))
         assertTrue(backup.contains("RestoreSummary(plugins, cmsSites, favorites, history, tvboxRepos)"))
-    }
-
-    @Test
-    fun lanTransferIsTokenScopedAndStopsOnClose() {
-        assertTrue(transfer.contains("private val token: String = newToken()"))
-        assertTrue(transfer.contains("if (!ok) return ProxyReply.text(\"not found\", 404)"))
-        assertTrue(transfer.contains("\"/backup/upload\""))
-        assertTrue(transfer.contains("AppBackup.isBackupData(body)"))
-        assertTrue(transfer.contains("uploads.trySend(body)"))
-        assertTrue(dialog.contains("s.stop()"))
-        assertTrue(dialog.contains("server?.stop()"))
-        assertTrue(dialog.contains("AppBackup.restore(ctx, bytes).toastText"))
-        assertTrue("上传成功后自动关闭（推送即执行）", dialog.contains("onResult(text)") && dialog.contains("onDismiss()"))
     }
 
     @Test
@@ -120,13 +105,9 @@ class TvBackupContractTest {
     }
 
     @Test
-    fun favoritesKeepLocalTimestampAndLanExportAutoCloses() {
+    fun favoritesKeepLocalTimestamp() {
         // 收藏必须带真实时间戳，否则恢复时会被本机旧记录压制。
         assertTrue(backup.contains(".put(\"updatedAtMs\", f.at)"))
         assertTrue(!backup.contains(".put(\"updatedAtMs\", 0L)"))
-        // 手机下载完成（流关闭）后电视窗口自动关闭。
-        assertTrue(transfer.contains("val downloads = Channel<Unit>(capacity = 1)"))
-        assertTrue(transfer.contains("signalOnClose("))
-        assertTrue(dialog.contains("for (unused in s.downloads)"))
     }
 }

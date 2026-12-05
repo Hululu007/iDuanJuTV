@@ -7,6 +7,7 @@ import app.iduanju.core.hongguo.HGStream
 import app.iduanju.core.hongguo.HGStreamKind
 import app.iduanju.core.hongguo.HGSubtitle
 import app.iduanju.core.tvbox.TVBoxId
+import app.iduanju.performance.DevicePerformanceProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,6 @@ data class Playable(
  */
 object EpisodeCache {
     private const val RESOLVE_TTL_MS = 3 * 60_000L
-    private const val WARM_BYTES = 1_500_000L
     private const val CENC_WARM_BYTES = 2_000_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,7 +64,11 @@ object EpisodeCache {
     /** Decrypted episodes on disk by vid, so a re-watch needs no network at all. */
     private val disk = ConcurrentHashMap<String, File>()
     @Volatile private var indexed = false
-    private val firstFrames = android.util.LruCache<String, android.graphics.Bitmap>(6)
+    private val firstFrames = object : android.util.LruCache<String, android.graphics.Bitmap>(
+        DevicePerformanceProfile.current(IdjApp.instance).firstFrameCacheBytes
+    ) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
+    }
     private val done = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     /** vids whose encrypted file is now complete on disk (seek thumbnails can be read from it). */
@@ -121,6 +125,8 @@ object EpisodeCache {
 
     /** Extract and cache frame 0 from a local video file off the main thread. */
     fun cacheFirstFrame(vid: String, localPath: String) {
+        val profile = DevicePerformanceProfile.current(IdjApp.instance)
+        if (profile.firstFrameCacheBytes <= 0) return
         if (!localPath.startsWith("/")) return
         synchronized(firstFrames) { if (firstFrames.get(vid) != null) return }
         val r = android.media.MediaMetadataRetriever()
@@ -243,20 +249,32 @@ object EpisodeCache {
 
     /** Next-episode warm-up: resolved, opened, and its first bytes local. Cancelling stops the byte prefetch. */
     suspend fun warm(ep: HGEpisode, prefer: String? = null) {
+        val profile = DevicePerformanceProfile.current(IdjApp.instance)
+        val warmBytes = profile.episodeWarmBytes
+        if (warmBytes <= 0L) return
         val p = try { get(ep, prefer).await() } catch (e: CancellationException) { throw e } catch (e: Exception) { return }
         val ctx = IdjApp.instance
         when {
             p.live || p.uri.startsWith("$CENC_SCHEME://") -> Unit
             p.hls && p.uri.startsWith("/") -> firstSegments(p.uri).forEach { MediaHeadCache.warm(ctx, it, p.headers, 0L) }
-            p.kind == MediaKind.Progressive -> MediaHeadCache.warm(ctx, p.uri, p.headers, WARM_BYTES)
+            p.kind == MediaKind.Progressive -> MediaHeadCache.warm(ctx, p.uri, p.headers, warmBytes)
         }
     }
 
     /** [warm], then the whole file for encrypted episodes (short dramas are small; the swipe preview needs a frame). */
     suspend fun preload(ep: HGEpisode, prefer: String? = null) {
+        val profile = DevicePerformanceProfile.current(IdjApp.instance)
+        if (profile.episodeWarmBytes <= 0L) return
         warm(ep, prefer)
         val p = peek(ep.vid) ?: return
         if (p.uri.startsWith("$CENC_SCHEME://")) CencStore.get(p.uri.removePrefix("$CENC_SCHEME://"))?.prefetch(Long.MAX_VALUE)
+    }
+
+    fun trimMemory(level: Int) {
+        synchronized(firstFrames) {
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) firstFrames.evictAll()
+            else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) firstFrames.trimToSize(firstFrames.maxSize() / 2)
+        }
     }
 
     /** init segment + the first media segment of a local playlist. */

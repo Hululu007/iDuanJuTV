@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,34 +83,22 @@ fun RootScreen(initialRoute: String? = null) {
     val appInstance = app.iduanju.IdjApp.instance
     var updater by remember { mutableStateOf<app.iduanju.update.AppUpdater?>(null) }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { appInstance.hgWebAccount }
-            runCatching { appInstance.updater.also { updater = it }.autoCheck() }
+        TvStartupWorkCoordinator.runAfterFirstContent {
+            awaitFirstContentReady()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { appInstance.hgWebAccount }
+                runCatching { appInstance.updater.also { updater = it }.autoCheck() }
+            }
+            if (isTv && app.iduanju.performance.DevicePerformanceProfile.current(appInstance).playerWarmupEnabled) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
+            }
         }
     }
-    // The first player opens without paying for codec lists and native libraries on the main thread.
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1_500)
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.ui.player.PlayerWarmup.run() }
-    }
     var hasTvbox by remember { mutableStateOf(false) }
-    // TV 启动：只读一次持久化状态判断有没有导入过 TVBox，不在这里拉起引擎（引擎构造会建 LocalServer、
-    // 扫描缓存目录、准备脚本运行时，放在首帧期间是明显的启动负担）。
     LaunchedEffect(isTv) {
         hasTvbox = if (isTv) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.iduanju.tvbox.TVBoxStore.peekHasConfigs(appInstance) }
         } else appInstance.tvbox.repos.isNotEmpty()
-    }
-    // 有配置时，首帧之后再把引擎准备好，用户点 TVBox 时通常已经就绪。
-    LaunchedEffect(isTv, hasTvbox) {
-        if (!isTv || !hasTvbox) return@LaunchedEffect
-        kotlinx.coroutines.delay(2_000)
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val started = android.os.SystemClock.elapsedRealtime()
-            val store = appInstance.tvbox
-            while (!store.loaded) kotlinx.coroutines.delay(20)
-            android.util.Log.i("IDJ-Startup", "TVBox ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
-        }
     }
     val tabRoutes = remember(hasTvbox, isTv) {
         if (isTv) buildList {
@@ -121,8 +110,15 @@ fun RootScreen(initialRoute: String? = null) {
     val route = back?.destination?.route ?: "home"
     // 在插件页 / 配置页导入第一份 TVBox 后，回到根页面时刷新页签（仅读状态文件，不启动引擎）。
     LaunchedEffect(route, isTv) {
-        if (isTv && route in RootRoutes) hasTvbox = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!isTv || route !in RootRoutes) return@LaunchedEffect
+        hasTvbox = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             app.iduanju.tvbox.TVBoxStore.peekHasConfigs(appInstance)
+        }
+        if (route == "tvbox" && hasTvbox && appInstance.tvboxOrNull == null) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val store = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appInstance.tvbox }
+            while (!store.loaded) kotlinx.coroutines.delay(20)
+            android.util.Log.i("IDJ-Startup", "TVBox ready on demand in ${android.os.SystemClock.elapsedRealtime() - started}ms")
         }
     }
     LaunchedEffect(route, tabRoutes) {
@@ -367,6 +363,17 @@ fun RootScreen(initialRoute: String? = null) {
         updater?.let { app.iduanju.update.UpdateDialog(it) }
         app.iduanju.ui.components.SiteVerifyHostOverlay()
     }
+}
+
+/** Let the initial route and its first content frame settle before running optional network/native warm-up. */
+private suspend fun awaitFirstContentReady() {
+    withFrameNanos { }
+    repeat(30) { withFrameNanos { } }
+}
+
+/** 首帧之后才执行的次要启动任务协调器：低内存设备跳过播放器预热等昂贵动作。 */
+object TvStartupWorkCoordinator {
+    suspend fun runAfterFirstContent(block: suspend () -> Unit) = block()
 }
 
 private val DockPillShape = RoundedCornerShape(percent = 50)

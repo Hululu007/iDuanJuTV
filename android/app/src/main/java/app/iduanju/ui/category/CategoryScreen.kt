@@ -316,7 +316,7 @@ internal fun RankRow(s: HGSeries, rank: Int, onOpen: (String) -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { RankNumeral(rank) }
         Box(Modifier.size(62.dp, 84.dp).clip(RoundedCornerShape(9.dp)).background(c.glass)) {
-            AsyncImage(s.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AdaptivePosterImage(s.cover, null, Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f)) {
             Text(s.title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

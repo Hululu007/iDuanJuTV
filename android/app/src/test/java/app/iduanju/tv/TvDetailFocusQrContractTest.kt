@@ -68,7 +68,7 @@ class TvDetailFocusQrContractTest {
     @Test
     fun startup_tvboxAndPluginUpdateStayOffFirstFrame() {
         assertTrue("首页只读状态文件", root.contains("TVBoxStore.peekHasConfigs(appInstance)"))
-        assertTrue("TVBox 引擎延迟到首帧之后", root.contains("delay(2_000)"))
+        assertTrue("TVBox 引擎延迟到进入页面之后", root.contains("route == \"tvbox\" && hasTvbox && appInstance.tvboxOrNull == null"))
         assertTrue("TVBox 状态探测不启动引擎", tvboxStore.contains("fun peekHasConfigs(ctx: Context): Boolean"))
         assertTrue("预热与缓存清理推迟", tvboxStore.contains("delay(2_500)"))
         assertTrue("插件自动更新让出启动带宽", store.contains("Thread.sleep(20_000)"))

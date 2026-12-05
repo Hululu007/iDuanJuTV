@@ -72,6 +72,7 @@ import app.iduanju.ui.components.RoundIconButton
 import app.iduanju.ui.components.SectionHeader2
 import app.iduanju.ui.components.SegmentedTabs
 import app.iduanju.ui.components.StatusTone
+import app.iduanju.ui.components.AdaptivePosterImage
 import app.iduanju.ui.components.ToneChip
 import app.iduanju.ui.components.dsCard
 import app.iduanju.ui.components.pressClick
@@ -353,7 +354,7 @@ private fun ContinueRow(onPlay: (String, Int) -> Unit) {
         LazyRow(contentPadding = PaddingValues(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.seriesId }) { p ->
                 Row(Modifier.width(232.dp).dsCard(16.dp).pressClick(0.98f, label = "继续播放 ${p.title}") { onPlay(p.seriesId, p.episodeNumber) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(48.dp, 64.dp).clip(RoundedCornerShape(9.dp)).background(c.glass)) { AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    Box(Modifier.size(48.dp, 64.dp).clip(RoundedCornerShape(9.dp)).background(c.glass)) { AdaptivePosterImage(p.cover, null, Modifier.fillMaxSize()) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(p.title, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(p.resumeLabel, color = c.secondary, fontSize = 12.sp, maxLines = 1)

@@ -498,11 +498,16 @@ class TVBoxStore(private val ctx: Context) {
          * 必须在 IO 线程调用。
          */
         fun peekHasConfigs(ctx: Context): Boolean {
+            return peekRepoCount(ctx) > 0
+        }
+
+        /** 只解析状态文件中的仓库数量；给 UI 显示使用，不创建 TVBoxEngine。必须在 IO 线程调用。 */
+        fun peekRepoCount(ctx: Context): Int {
             fun count(file: File): Int = runCatching {
                 if (!file.isFile) 0 else JSONObject(file.readText()).optJSONArray("repos")?.length() ?: 0
             }.getOrDefault(0)
-            if (count(File(ctx.filesDir, "tvbox_store_v2.json")) > 0) return true
-            return count(File(ctx.filesDir, "tvbox_store_v1.json")) > 0
+            val v2 = count(File(ctx.filesDir, "tvbox_store_v2.json"))
+            return if (v2 > 0) v2 else count(File(ctx.filesDir, "tvbox_store_v1.json"))
         }
         private val ATTACHMENTS = setOf("jar", "js", "py", "dex", "png", "jpg", "jpeg", "gif", "zip")
         private val BUILTIN_DOH = listOf(

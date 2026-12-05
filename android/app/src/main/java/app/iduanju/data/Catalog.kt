@@ -11,6 +11,7 @@ import app.iduanju.core.util.ProviderException
 import app.iduanju.core.tg.TGVideo
 import app.iduanju.core.tvbox.LiveKey
 import app.iduanju.core.tvbox.TVBoxId
+import app.iduanju.performance.DevicePerformanceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -21,10 +22,23 @@ import kotlinx.coroutines.withContext
  */
 object Catalog {
     private const val DETAIL_TTL_MS = 5 * 60_000L
-    private val previewHints = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
-    private val channelHints = java.util.concurrent.ConcurrentHashMap<String, LiveKey>()
-    private val detailCache = java.util.concurrent.ConcurrentHashMap<String, Pair<HGSeriesDetail, Long>>()
+    private val previewHints = BoundedLruCache<String, Pair<String, String>>(256)
+    private val channelHints = BoundedLruCache<String, LiveKey>(64)
+    private val detailCache = BoundedLruCache<String, Pair<HGSeriesDetail, Long>>(16)
     private val detailLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    /** 有界 LRU：避免浏览不同影片时缓存无上限膨胀；容量按设备档位调整（见 [BoundedLruCache.resizeTo]）。 */
+    private class BoundedLruCache<K, V>(initialCapacity: Int) {
+        private val max by lazy { DevicePerformanceProfile.current(IdjApp.instance).detailCacheEntries }
+        private val map by lazy { object : LinkedHashMap<K, V>(initialCapacity, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > max
+        } }
+        operator fun get(k: K): V? = synchronized(map) { map[k] }
+        operator fun set(k: K, v: V) { synchronized(map) { map[k] = v } }
+        fun remove(k: K): V? = synchronized(map) { map.remove(k) }
+        fun clear() = synchronized(map) { map.clear() }
+        fun trimHalf() { synchronized(map) { val drop = map.size / 2; map.keys.take(drop).forEach { map.remove(it) } } }
+    }
 
     fun rememberPreview(sid: String, title: String, cover: String) {
         if (sid.isNotEmpty() && (title.isNotEmpty() || cover.isNotEmpty())) {
@@ -73,7 +87,7 @@ object Catalog {
     private fun cachedDetail(sid: String): HGSeriesDetail? {
         val hit = detailCache[sid] ?: return null
         if (System.currentTimeMillis() - hit.second < DETAIL_TTL_MS && hit.first.episodes.isNotEmpty()) return hit.first
-        detailCache.remove(sid, hit)
+        detailCache.remove(sid)
         return null
     }
 
@@ -165,5 +179,19 @@ object Catalog {
         PluginVideo.isPlugin(ep.vid) -> friendly { plugin(ep.vid).resolve(ep) }
         TGVideo.isTG(ep.vid) -> TGVideo.resolve(IdjApp.instance.tg.client, ep)
         else -> throw ProviderException.invalid("请先在「我的 → 插件」导入对应片源插件")
+    }
+
+    /** 低内存回调：把详情缓存和预取提示缩到一半 / 清空，避免其它页面被逐出时仍保留大对象。 */
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            previewHints.clear()
+            channelHints.clear()
+            detailCache.clear()
+            detailLocks.clear()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            previewHints.trimHalf()
+            channelHints.clear()
+            detailCache.trimHalf()
+        }
     }
 }

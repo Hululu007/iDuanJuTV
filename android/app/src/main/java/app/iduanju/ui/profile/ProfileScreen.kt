@@ -64,6 +64,12 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     var message by remember { mutableStateOf<String?>(null) }
     var loginPluginId by remember { mutableStateOf<String?>(null) }
     var confirmLogoutPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var persistedTvboxCount by remember { mutableIntStateOf(ia.tvboxOrNull?.repos?.size ?: 0) }
+    LaunchedEffect(isTv) {
+        if (ia.tvboxOrNull == null) persistedTvboxCount = withContext(Dispatchers.IO) {
+            app.iduanju.tvbox.TVBoxStore.peekRepoCount(ctx)
+        }
+    }
     // Most rows sit far above the footer that shows the outcome, so it is also announced as a toast.
     val notify: (String) -> Unit = { message = it; GlassToast.show(it) }
 
@@ -105,7 +111,7 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             Text("我的", color = c.text, fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(horizontal = padH).semantics { heading() })
         }
         // TV：扩展与插件放在首屏，保证「插件」始终已组合、可聚焦。
-        if (isTv) item("manage", "group") { ManageGroup(ia, go, tvFirstFocus) { tvPluginFocused = true } }
+        if (isTv) item("manage", "group") { ManageGroup(ia, go, persistedTvboxCount, tvFirstFocus) { tvPluginFocused = true } }
         if (loginPlugins.isNotEmpty()) item("accounts", "group") {
             PluginAccountsGroup(loginPlugins, ia.pluginAccounts,
                 onLogin = { loginPluginId = it },
@@ -143,7 +149,7 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                 LinkRow("我的收藏", ProfileIcons.heart, trailing = "${lib.favorites.size}") { go("library/favorites") }
             }
         }
-        if (!isTv) item("manage", "group") { ManageGroup(ia, go, null) {} }
+        if (!isTv) item("manage", "group") { ManageGroup(ia, go, ia.tvboxOrNull?.repos?.size ?: persistedTvboxCount, null) {} }
         item("backup", "group") {
             GroupItem("数据备份与迁移") {
                 val wd = ia.webdav
@@ -250,7 +256,7 @@ private fun PluginAccountsGroup(
 
 /** 「扩展与插件」组；TV 模式下整组放到首屏，焦点先落在「插件」。 */
 @Composable
-private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, firstFocus: FocusRequester?, onPluginFocus: () -> Unit) {
+private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, tvboxCount: Int, firstFocus: FocusRequester?, onPluginFocus: () -> Unit) {
     val isTv = LocalTvMode.current
     val tvboxFocus = remember { FocusRequester() }
     val sourcesFocus = remember { FocusRequester() }
@@ -260,7 +266,7 @@ private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, firstFocus: FocusReque
         LinkRow("插件", ProfileIcons.plugin, trailing = n.takeIf { it > 0 }?.let { "$it 个" },
             focusRequester = firstFocus, focusDown = tvboxFocus.takeIf { isTv }, onTvFocus = onPluginFocus) { go("plugins") }
         RowDivider()
-        LinkRow("TVBox 配置", ProfileIcons.sources, trailing = ia.tvbox.repos.size.takeIf { it > 0 }?.let { "$it 个" },
+        LinkRow("TVBox 配置", ProfileIcons.sources, trailing = tvboxCount.takeIf { it > 0 }?.let { "$it 个" },
             focusRequester = tvboxFocus.takeIf { isTv }, focusUp = firstFocus?.takeIf { isTv }, focusDown = sourcesFocus.takeIf { isTv }) { go("tvbox/config") }
         RowDivider()
         LinkRow("片源管理", ProfileIcons.sources, focusRequester = sourcesFocus.takeIf { isTv }, focusUp = tvboxFocus.takeIf { isTv }) { go("sources") }
@@ -287,7 +293,7 @@ private fun AccountCard(profile: HongguoWebAccount.Profile?, syncNote: String?, 
     ) {
         if (profile == null) IconWell(Icons.Outlined.QrCodeScanner, 44.dp)
         else Box(Modifier.size(44.dp).clip(CircleShape).background(c.accentSoft), contentAlignment = Alignment.Center) {
-            if (profile.avatarUrl.isNotEmpty()) AsyncImage(profile.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (profile.avatarUrl.isNotEmpty()) AdaptivePosterImage(profile.avatarUrl, null, Modifier.fillMaxSize())
             else Text(profile.nickname.take(1), color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -328,7 +334,7 @@ private fun ContinueCover(p: WatchProgress, onOpen: (String) -> Unit, onRemove: 
         Column(Modifier.pressLongClick(label = "${p.title}，${p.resumeLabel}", longLabel = "删除观看记录", onLongClick = { menu = true }) { onOpen(p.seriesId) },
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(112.dp, 150.dp).clip(PosterShape).background(c.glass)) {
-                AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AdaptivePosterImage(p.cover, null, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(CoverScrim))
                 // 电视遥控没有长按：海报右上角放一个可见的删除入口（手机端不渲染）。
                 TvActionChip("删除观看记录", Icons.Outlined.Delete, Modifier.align(Alignment.TopEnd).padding(6.dp), tint = Color.White, size = 30.dp) { menu = true }
@@ -351,7 +357,7 @@ internal fun CoverCell(title: String, cover: String, modifier: Modifier = Modifi
     val c = IdjThemeColors
     Column(modifier.pressClick(0.97f, label = title, onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(PosterShape).background(c.glass)) {
-            AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AdaptivePosterImage(cover, null, Modifier.fillMaxSize())
         }
         Text(title, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

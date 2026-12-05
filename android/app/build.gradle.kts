@@ -117,9 +117,8 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.5.0")
     // AndroidLiquidGlass (Apache-2.0): liquid glass backdrop refraction & vibrancy for floating navigation
     implementation("io.github.kyant0:backdrop:1.0.0")
-    // ZXing core + scanner (Apache-2.0): TV add-by-URL QR scanning and existing QR generation.
+    // ZXing core (Apache-2.0): TV add-by-URL QR generation; TV shows a QR instead of using its camera.
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
     // Host API of TVBox jars (com.github.catvod.utils.Json and jars compiled against the host's gson)
