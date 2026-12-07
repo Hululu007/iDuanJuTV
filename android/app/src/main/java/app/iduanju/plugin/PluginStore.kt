@@ -181,6 +181,17 @@ class PluginStore(private val ctx: Context,
         manifest(it.id)?.login == true && (!tvMode || subscriptionEntryVisible(it.type, it.name, it.id))
     }
 
+    /**
+     * 音乐类 idj1 插件（type = "music"）。
+     * 电视端不在通用插件管理里展示音乐订阅，但「音乐 → 音源设置」需要能枚举它们。
+     */
+    fun musicPlugins(capability: String? = null): List<Installed> = plugins.filter {
+        it.enabled && it.type == "music" && (capability == null || hasCapability(it.id, capability))
+    }
+
+    /** 插件额外放行域名。TV 端没有域名回补流程，返回空列表即保持既有 DomainPolicy 行为。 */
+    fun extraDomains(id: String): List<String> = emptyList()
+
     fun importWebCookies(id: String, url: String, rawCookies: String, ua: String = "") {
         val v = runCatching { video(id) }.getOrNull() ?: return
         v.inst.host.importCookies(url, rawCookies)

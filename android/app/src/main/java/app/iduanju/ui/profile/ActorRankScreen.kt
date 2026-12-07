@@ -86,14 +86,6 @@ private object ActorRanking {
 internal fun actorRoute(actor: HGCelebrity) = "actor/${Uri.encode(actor.id)}?name=${Uri.encode(actor.name)}&avatar=${Uri.encode(actor.avatar)}&role=${Uri.encode(actor.role)}&intro=${Uri.encode(actor.intro)}"
 
 @Composable
-fun ActorRankScreen(onBack: () -> Unit) {
-    val list = rememberLazyListState()
-    SubPage("剧星榜", onBack, { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 4 }, under = false) {
-        ActorRankList(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp, list)
-    }
-}
-
-@Composable
 fun ActorRankList(bottomPadding: Dp = 24.dp, state: LazyListState = rememberLazyListState(), header: (@Composable () -> Unit)? = null) {
     val store = ActorRanking
     var gender by rememberSaveable { mutableStateOf(ActorGender.All) }

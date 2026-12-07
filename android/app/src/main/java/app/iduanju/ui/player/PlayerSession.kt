@@ -27,6 +27,7 @@ import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.core.hongguo.HGStream
 import app.iduanju.core.tvbox.Programme
 import app.iduanju.data.WatchProgress
+import app.iduanju.music.AppAudioArbiter
 import app.iduanju.ui.UiEvidence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,7 @@ class VideoQueueSession(val player: ExoPlayer, val detail: HGSeriesDetail, val i
     val loading: Boolean, val failure: String?, val select: (Int) -> Unit)
 
 /** 进程内唯一视频解码器。页面会话只接管监听和媒体状态，不重复创建 ExoPlayer。 */
-private object GlobalPlayer {
+internal object GlobalPlayer {
     private var instance: ExoPlayer? = null
 
     @Synchronized
@@ -59,6 +60,15 @@ private object GlobalPlayer {
         player.stop()
         player.clearMediaItems()
         player.seekTo(0L)
+    }
+
+    /**
+     * 音乐开始播放时接管音频：正在出声的视频立即暂停，避免双声源。
+     * 由 [AppAudioArbiter.VideoHooks] 调用，不改变任何焦点/页面状态。
+     */
+    @Synchronized
+    fun pauseForOtherAudio() {
+        instance?.let { p -> if (p.isPlaying) p.pause() }
     }
 }
 
@@ -267,6 +277,8 @@ class PlayerSession internal constructor(
     internal fun start() {
         current = this
         GlobalPlayer.resetForSession(player)
+        // 视频占用音频通道：音乐若在播会被淡出暂停（≤3 分钟内退出视频会自动续播）。
+        AppAudioArbiter.claim(AppAudioArbiter.Owner.VIDEO)
         player.addListener(listener)
         if (!queued) loadDetail()
         pollJob = scope.launch { poll() }
@@ -287,7 +299,10 @@ class PlayerSession internal constructor(
         // the next player may be loading already
         if (wasCurrent) { current = null; CencStore.focus(null); EpisodeCache.abandon(null) }
         // ExoPlayer 由 GlobalPlayer 持有，页面离开只停止并解绑监听，避免短时间创建多个解码器。
-        if (wasCurrent) player.stop()
+        if (wasCurrent) {
+            player.stop()
+            AppAudioArbiter.release(AppAudioArbiter.Owner.VIDEO)
+        }
     }
 
     /**
@@ -303,6 +318,8 @@ class PlayerSession internal constructor(
         player.stop()
         firstFrame = false
         buffering = false
+        // 退后台等同于视频让出音频通道。
+        AppAudioArbiter.release(AppAudioArbiter.Owner.VIDEO)
     }
 
     /** The queue owner published a new chapter / state. */

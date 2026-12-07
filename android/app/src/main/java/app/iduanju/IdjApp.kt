@@ -47,6 +47,30 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     val pluginAccounts: app.iduanju.plugin.PluginAccountManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.plugin.PluginAccountManager(this)
     }
+    /**
+     * 音乐模块：全部惰性创建。
+     * 电视端点播/TVBox/直播是主路径，音乐对象（OkHttp 客户端、音效存储、MediaSession 控制器）
+     * 只在首次进入音乐入口时构建，启动阶段零成本。
+     */
+    val musicStore: app.iduanju.music.MusicStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.music.AppAudioArbiter.init(this)
+        app.iduanju.music.AppAudioArbiter.videoHooks = object : app.iduanju.music.AppAudioArbiter.VideoHooks {
+            override fun pauseForMusicTakeover() {
+                // 音乐接管音频：正在出声的视频暂停，不销毁解码器。
+                app.iduanju.ui.player.GlobalPlayer.pauseForOtherAudio()
+            }
+        }
+        app.iduanju.music.MusicStore(this)
+    }
+    val lxMusicStore: app.iduanju.music.LXMusicSourceStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.music.LXMusicSourceStore(this)
+    }
+    val musicFreeStore: app.iduanju.music.MusicFreePluginStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.music.MusicFreePluginStore(this)
+    }
+    val musicPlayer: app.iduanju.music.MusicPlayerController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.music.MusicPlayerController(this, musicStore)
+    }
     /** WebDAV 多端同步（与手机版同协议）；首次使用才创建，未配置时不会初始化。 */
     val webdav: app.iduanju.data.WebDAVSync by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.data.WebDAVSync(this)

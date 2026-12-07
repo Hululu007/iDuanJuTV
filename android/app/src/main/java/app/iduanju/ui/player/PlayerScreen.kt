@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.sp
 import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.LocalLayoutMetrics
 import app.iduanju.IdjApp
-import app.iduanju.PipHost
 import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.theme.IdjTheme
@@ -101,8 +100,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     DisposableEffect(lifecycleOwner, session, activity) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-                val pipNow = PipHost.isInPip.value || (activity?.isInPictureInPictureMode == true)
-                if (!pipNow && !session.queued && session.player.isPlaying) {
+                if (!session.queued && session.player.isPlaying) {
                     session.player.pause()
                 }
             }

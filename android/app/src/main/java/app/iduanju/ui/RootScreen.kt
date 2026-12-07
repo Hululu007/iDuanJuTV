@@ -41,7 +41,6 @@ import androidx.navigation.navArgument
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import app.iduanju.ui.category.CategoryScreen
 import app.iduanju.ui.components.GlassNavigationRail
 import app.iduanju.ui.components.GlassToastHost
 import app.iduanju.ui.components.GlassStyle
@@ -286,20 +285,12 @@ fun RootScreen(initialRoute: String? = null) {
                                 onBack = { nav.popBackStack() },
                             )
                         }
-                        composable("category") {
-                            CategoryScreen(
-                                onOpenDetail = { nav.navigate(Routes.detail(it)) },
-                                onSearch = { nav.navigate("search") },
-                            )
-                        }
                         composable("library/{kind}") { e -> app.iduanju.ui.library.LibraryListScreen(e.arguments!!.getString("kind")!!, onBack = { nav.popBackStack() }, onOpenDetail = { nav.navigate(Routes.detail(it)) }) }
                         composable("profile") { ProfileScreen(onOpenDetail = { nav.navigate(Routes.detail(it)) }) }
-                        composable("hongguo-login") { app.iduanju.ui.profile.HongguoLoginScreen(onBack = { nav.popBackStack() }) }
                         composable("sources") { app.iduanju.ui.profile.SourcesScreen(onBack = { nav.popBackStack() }) }
                         composable("content-filter") { if (LocalTvMode.current) app.iduanju.ui.profile.ContentFilterScreen(onBack = { nav.popBackStack() }) else nav.popBackStack() }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
                         composable("webdav") { app.iduanju.ui.profile.WebDAVSyncScreen(onBack = { nav.popBackStack() }) }
-                        composable("actorRank") { app.iduanju.ui.profile.ActorRankScreen(onBack = { nav.popBackStack() }) }
                         composable("actor/{id}?name={name}&avatar={avatar}&role={role}&intro={intro}",
                             arguments = listOf("name", "avatar", "role", "intro").map { navArgument(it) { defaultValue = "" } }) { entry ->
                             val args = requireNotNull(entry.arguments)

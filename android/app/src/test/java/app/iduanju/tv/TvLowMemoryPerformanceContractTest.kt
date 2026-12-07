@@ -45,7 +45,9 @@ class TvLowMemoryPerformanceContractTest {
 
     @Test fun backgroundAndTrimMemoryReleaseHeavyResources() {
         assertTrue(activity.contains("PlayerSession.pauseForBackground()"))
-        assertTrue(activity.contains("!PipHost.isInPip.value && !isInPictureInPictureMode"))
+        // TV 端没有画中画：退后台一律暂停，不再保留 PiP 分支。
+        assertTrue(!activity.contains("PipHost"))
+        assertTrue(!activity.contains("onPictureInPictureModeChanged"))
         assertTrue(session.contains("player.stop()"))
         assertTrue(app.contains("override fun onTrimMemory(level: Int)"))
         assertTrue(app.contains("imageLoader(this).memoryCache?.clear()"))

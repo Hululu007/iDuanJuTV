@@ -261,31 +261,6 @@ private fun GroupItem(title: String? = null, footer: String? = null, rows: @Comp
     Box(Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp)) { Group(title, footer, rows = rows) }
 }
 
-/** iOS `hongguoAccountCard`: scan-to-login, or the signed-in account with 退出. */
-@Composable
-private fun AccountCard(profile: HongguoWebAccount.Profile?, syncNote: String?, onLogin: () -> Unit, onLogout: () -> Unit) {
-    val c = IdjThemeColors
-    val isTv = LocalTvMode.current
-    Row(
-        Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp).fillMaxWidth().dsCard(18.dp)
-            .then(if (profile == null) Modifier.rowClick(onClick = onLogin) else Modifier).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (profile == null) IconWell(Icons.Outlined.QrCodeScanner, 44.dp)
-        else Box(Modifier.size(44.dp).clip(CircleShape).background(c.accentSoft), contentAlignment = Alignment.Center) {
-            if (profile.avatarUrl.isNotEmpty()) AdaptivePosterImage(profile.avatarUrl, null, Modifier.fillMaxSize())
-            else Text(profile.nickname.take(1), color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(profile?.nickname ?: "红果短剧扫码登录", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (profile == null) "扫码连接账号，同步短剧观看进度" else syncNote ?: "已连接红果短剧，观看进度自动同步",
-                color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (profile == null) GlassButton("去扫码", size = ButtonSize.Small, onClick = onLogin)
-        else GlassButton("退出", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = onLogout)
-    }
-}
-
 /** iOS `ContinueRow`: 112×150 covers with the resume label and progress on the poster; long press deletes the record. */
 @Composable
 private fun ContinueShelf(list: List<WatchProgress>, onOpen: (String) -> Unit, onAll: () -> Unit, onRemove: (String) -> Unit) {
