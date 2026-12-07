@@ -35,6 +35,10 @@ class LibraryStore(ctx: Context) {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var pendingSave: Job? = null
 
+    // P1：构造期只解析首页继续观看需要的前 N 条；全量历史（最多 200 条）等真正需要
+    // （继续观看流 / 进度查询 / 写入）时一次性补齐。低端盒子冷启动的 JSON 开销挪出 Ready 门禁。
+    private val historyLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val HOME_HISTORY = 24
     val history = mutableStateListOf<WatchProgress>()
     val favorites = mutableStateMapOf<String, Triple<String, String, Long>>()
     private val lineChoice = LinkedHashMap<String, String>()
@@ -42,11 +46,7 @@ class LibraryStore(ctx: Context) {
 
     init {
         runCatching {
-            val a = JSONArray(sp.getString("history", "[]"))
-            for (i in 0 until a.length()) a.getJSONObject(i).let {
-                history.add(WatchProgress(it.getString("sid"), it.optString("title"), it.optString("cover"), it.optInt("idx"),
-                    it.optInt("ep", 1), it.optDouble("sec", 0.0), it.optDouble("dur", 0.0), it.optLong("at"), it.optString("epTitle"), it.optString("epGroup")))
-            }
+            loadHistoryInto(history, take = HOME_HISTORY)
             val f = JSONObject(sp.getString("fav", "{}"))
             f.keys().forEach { k -> f.getJSONObject(k).let { favorites[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
         }
@@ -62,10 +62,34 @@ class LibraryStore(ctx: Context) {
     fun clearSearch() { searchHistory.clear(); saveSearch() }
     private fun saveSearch() { sp.edit().putString("search", JSONArray(searchHistory.toList()).toString()).apply() }
 
-    val continueWatching: List<WatchProgress> get() = history.sortedByDescending { it.updatedAt }
-    fun progress(sid: String): WatchProgress? = history.firstOrNull { it.seriesId == sid }
+    val continueWatching: List<WatchProgress> get() { ensureHistoryLoaded(); return history.sortedByDescending { it.updatedAt } }
+    fun progress(sid: String): WatchProgress? { ensureHistoryLoaded(); return history.firstOrNull { it.seriesId == sid } }
+
+    private fun loadHistoryInto(into: MutableList<WatchProgress>, take: Int) {
+        val a = JSONArray(sp.getString("history", "[]"))
+        val n = minOf(take, a.length())
+        for (i in 0 until n) a.getJSONObject(i).let {
+            into.add(WatchProgress(it.getString("sid"), it.optString("title"), it.optString("cover"), it.optInt("idx"),
+                it.optInt("ep", 1), it.optDouble("sec", 0.0), it.optDouble("dur", 0.0), it.optLong("at"), it.optString("epTitle"), it.optString("epGroup")))
+        }
+    }
+
+    /** 全量历史一次性补齐：跳过已加载的 seriesId，保持顺序。 */
+    private fun ensureHistoryLoaded() {
+        if (historyLoaded.getAndSet(true)) return
+        val have = history.map { it.seriesId }.toHashSet()
+        runCatching {
+            val a = JSONArray(sp.getString("history", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let {
+                val p = WatchProgress(it.getString("sid"), it.optString("title"), it.optString("cover"), it.optInt("idx"),
+                    it.optInt("ep", 1), it.optDouble("sec", 0.0), it.optDouble("dur", 0.0), it.optLong("at"), it.optString("epTitle"), it.optString("epGroup"))
+                if (p.seriesId !in have) history.add(p)
+            }
+        }
+    }
 
     fun record(p: WatchProgress) {
+        ensureHistoryLoaded()
         history.removeAll { it.seriesId == p.seriesId }
         history.add(0, p)
         while (history.size > 200) history.removeAt(history.size - 1)
@@ -166,12 +190,8 @@ class LibraryStore(ctx: Context) {
     fun reloadFromPrefs() {
         runCatching {
             history.clear()
-            val a = JSONArray(sp.getString("history", "[]"))
-            for (i in 0 until a.length()) a.getJSONObject(i).let {
-                history.add(WatchProgress(it.getString("sid"), it.optString("title"), it.optString("cover"), it.optInt("idx"),
-                    it.optInt("ep", 1), it.optDouble("sec", 0.0), it.optDouble("dur", 0.0), it.optLong("at"),
-                    it.optString("epTitle"), it.optString("epGroup")))
-            }
+            historyLoaded.set(false)
+            ensureHistoryLoaded()
             favorites.clear()
             val f = JSONObject(sp.getString("fav", "{}"))
             f.keys().forEach { k -> f.getJSONObject(k).let { favorites[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }

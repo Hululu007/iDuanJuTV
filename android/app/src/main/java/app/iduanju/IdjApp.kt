@@ -152,30 +152,28 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             block()
             android.util.Log.i("IDJ-Startup", "$name ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
         }
-        stage("settings") { settings = SettingsStore(this) }
-        HGPlayerDevice.storageDir = filesDir
-        app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
-        HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
         // 这四个互相无依赖（各自只读自己的 SharedPreferences），并发初始化比串行快得多；
         // 低端盒子上串行四次的 SharedPreferences 首次磁盘读是启动慢的主因之一。
+        // settings 也在并发池里：它只被 HGPlayerDevice / HLSAdFilter 两处消费，这两处
+        // 都已挪到 jobs 完成之后（播放前的任何时刻设置都来得及），不再挡住 Ready 门禁。
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
             Thread(r, "idj-tv-init-pool").apply { priority = Thread.NORM_PRIORITY - 1 }
         }
         try {
             val jobs = listOf(
-                pool.submit { stage("content-filter") { contentFilter = app.iduanju.data.ContentFilterStore(this); contentFilter.apply() } },
+                // P0-2：apply()（ContentFilter.update 全局规则重建 + HuangguoClient 赋值）只影响
+                // 播放/黄果源，不影响首页首帧。门禁里只做构造（读 XML + 解析），apply 挪到 Ready 之后。
+                pool.submit { stage("content-filter") { contentFilter = app.iduanju.data.ContentFilterStore(this) } },
                 pool.submit { stage("library") { library = LibraryStore(this) } },
                 pool.submit { stage("cms") { cms = app.iduanju.data.CMSStore(this) } },
                 pool.submit { stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) } },
+                pool.submit { stage("settings") { settings = SettingsStore(this) } },
             )
             jobs.forEach { it.get() }
         } finally {
             pool.shutdown()
         }
-        // 首帧依赖（设置 / 过滤 / 库 / 站点 / 插件索引）已就绪；下面这些都与首帧无关，
-        // 挪到首帧放行之后再做，避免拖慢“正在载入…”的等待时间。
-        app.iduanju.core.hls.HLSAdFilter.enabled = getSharedPreferences("idj", MODE_PRIVATE).getBoolean("stv.hls.adstrip", true)
-        app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
+        HGPlayerDevice.storageDir = filesDir
         // Keep construction behind lazy properties. Home/feed services initialize after the TV frame is usable.
     }
 
@@ -192,8 +190,18 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
                 android.util.Log.i("IDJ-Startup", "TV stores ready in ${elapsed}ms")
                 // Publish the first usable frame before background hydration of non-home services.
                 postStartup(generation, TvStartupState.Ready, null)
-                // 首帧放行之后再做后台维护：插件自动更新、WebDAV 自动同步。
-                // 全部与首帧无关，串在关键路径上只会让用户多等几秒。
+                // 首帧放行之后再做与首帧无关的配置生效与后台维护：
+                // 内容过滤规则重建（P0-2 挪出 Ready 门禁）、播放器设置同步、HLS 去广告开关、
+                // 插件自动更新、WebDAV 自动同步——任何一项串在门禁里都只会让载入页多转几百毫秒。
+                runCatching {
+                    val applyStarted = android.os.SystemClock.elapsedRealtime()
+                    contentFilter.apply()
+                    android.util.Log.i("IDJ-Startup", "content-filter apply in ${android.os.SystemClock.elapsedRealtime() - applyStarted}ms")
+                    HGPlayerDevice.storageDir = filesDir
+                    app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
+                    HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
+                    app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
+                }
                 runCatching { plugins.scheduleAutoUpdateOnStart() }
                 scheduleWebDavAutoSync()
             } catch (e: Throwable) {
@@ -202,14 +210,15 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             }
         }
         Thread({
-            // P2-C：3 秒对低端盒子太紧，会把「正在初始化」误报成超时；8 秒后才提示较慢。
+            // P2-C：3 秒对低端盒子太紧，会把「正在初始化」误报成超时；P1 收紧到 6 秒——
+            // P0/P1 优化后正常冷启动已压到几秒内，6 秒仍未 Ready 就该提示并给重试入口。
             // 真正的失败仍由 startTvInitialization 的异常分支置为 Failed。
-            Thread.sleep(8_000)
+            Thread.sleep(6_000)
             synchronized(initLock) { if (generation != initGeneration) return@Thread }
             mainHandler.post {
                 synchronized(initLock) { if (generation != initGeneration) return@post }
                 if (tvStartupState == TvStartupState.Loading) {
-                    tvStartupMessage = "加载超过 8 秒"
+                    tvStartupMessage = "加载超过 6 秒"
                     tvStartupState = TvStartupState.Timeout
                 }
             }

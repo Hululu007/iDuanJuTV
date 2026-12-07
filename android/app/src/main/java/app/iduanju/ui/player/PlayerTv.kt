@@ -171,7 +171,8 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     val i = session.streams.indexOfFirst { it.streamId == session.stream?.streamId }
     val lineValue = if (n > 1 && i >= 0) "${i + 1}/$n" else null
     val meta = remember(session.episode?.media) { session.episode?.let { ChannelMeta.of(it) } }
-    val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
+    // TV：频道列表统一走面板宿主（左侧竖列），不再走 channelDrawer 死分支。
+    val openChannels = { ui.toggle(PlayerPanel.Channels) }
     TvTextChip(if (session.playing) "暂停" else "播放", false, enabled) { session.togglePlay(); ui.showChrome = true }
     TvTextChip(lineValue?.let { "线路 $it" } ?: "线路", ui.panel == PlayerPanel.Quality, enabled && n > 0, first) {
         if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry()
@@ -179,7 +180,7 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.panel == PlayerPanel.Fill, enabled) { ui.toggle(PlayerPanel.Fill) }
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
     if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
-    TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
+    TvTextChip("直播源", ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
     // WebHomeTV 的「换源」在直播菜单行保留（频道内已有多线路时左右键也能换）。
     // 换源是立即动作，不打开线路面板；否则会与「线路」同时高亮。
     TvTextChip("换源", false, enabled && session.canSwitchSource) {
@@ -189,11 +190,11 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
 
 @Composable
 private fun RowScope.TvReplayRow(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, first: FocusRequester?) {
-    val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
+    val openChannels = { ui.toggle(PlayerPanel.Channels) }
     TvTextChip("配置", ui.panel == PlayerPanel.More, enabled, first) { ui.toggle(PlayerPanel.More) }
     TvTextChip("返回直播", true, enabled) { session.backToLive() }
     TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
-    TvTextChip("频道", ui.channelDrawer, enabled) { openChannels() }
+    TvTextChip("频道", ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
     TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
     TvTextChip("线路", ui.panel == PlayerPanel.Quality, enabled && session.streams.size > 1) { ui.toggle(PlayerPanel.Quality) }
 }

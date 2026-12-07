@@ -1,8 +1,6 @@
 package app.iduanju.ui.player
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,7 +31,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
@@ -49,18 +46,14 @@ import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
 import app.iduanju.core.hongguo.HGEpisode
 import app.iduanju.core.tvbox.Programme
-import app.iduanju.ui.components.GlassSearchField
 import app.iduanju.ui.components.GlassSpinner
-import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.OptionChip
 import app.iduanju.ui.components.PlainIconButton
-import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.components.tvLongPressOkFavorite
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjDarkColors
-import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -163,10 +156,11 @@ internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDime
     val lineValue = if (n > 1 && i >= 0) "${i + 1}/$n" else null
     val meta = remember(session.episode?.media) { session.episode?.let { ChannelMeta.of(it) } }
     val guide = meta?.guide == true
-    val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
+    // TV/手机统一走面板宿主；channelDrawer 死分支已移除。
+    val openChannels = { ui.toggle(PlayerPanel.Channels) }
     if (dims.landscape) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f).padding(end = 8.dp)) { LiveProgramLine(session) }
-        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.channelDrawer, enabled, tvMenuFocus = tvMenuFocus) { openChannels() }
+        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.panel == PlayerPanel.Channels, enabled, tvMenuFocus = tvMenuFocus) { openChannels() }
         if (guide) LandChip(Icons.Filled.EventNote, "节目单", null, ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
         LandChip(Icons.Filled.SwapHoriz, "线路", lineValue, ui.panel == PlayerPanel.Quality, enabled && n > 0) { if (n > 1) ui.toggle(PlayerPanel.Quality) else session.retry() }
         LandChip(Icons.Filled.AspectRatio, "画面", if (ui.fill) "铺满" else "适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
@@ -185,12 +179,12 @@ internal fun LiveControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDime
 /** 回看 console under the time line: back to live · 节目单 · 频道 · 倍速 · 线路. */
 @Composable
 internal fun ReplayControls(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, enabled: Boolean, tvMenuFocus: FocusRequester? = null) {
-    val openChannels = { if (dims.landscape) { ui.panel = null; ui.channelDrawer = !ui.channelDrawer } else ui.toggle(PlayerPanel.Channels) }
+    val openChannels = { ui.toggle(PlayerPanel.Channels) }
     if (dims.landscape) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LandChip(Icons.Filled.LiveTv, "返回直播", null, true, enabled, tvMenuFocus = tvMenuFocus) { session.backToLive() }
         Spacer(Modifier.weight(1f))
         LandChip(Icons.Filled.EventNote, "节目单", null, ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
-        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.channelDrawer, enabled) { openChannels() }
+        LandChip(Icons.AutoMirrored.Filled.FormatListBulleted, "频道", null, ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
         LandChip(Icons.Filled.Speed, "倍速", speedText(session.speed), session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
         LandChip(Icons.Filled.SwapHoriz, "线路", null, ui.panel == PlayerPanel.Quality, enabled && session.streams.size > 1) { ui.toggle(PlayerPanel.Quality) }
     } else Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -253,60 +247,56 @@ internal fun GuidePanel(session: PlayerSession, modifier: Modifier, close: () ->
     }
 }
 
-/** Landscape / tablet: the channel list as a drawer on the right edge. */
-@Composable
-internal fun ChannelDrawer(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, visible: Boolean, backdrop: Backdrop?, modifier: Modifier) {
-    AnimatedVisibility(visible, modifier, enter = Motion.sideEnter, exit = Motion.sideExit) {
-        Box(Modifier.fillMaxHeight().padding(vertical = 12.dp).padding(end = 12.dp).width(if (dims.tablet) 360.dp else 320.dp)
-            .glassSurface(RoundedCornerShape(28.dp), backdrop = backdrop, dark = true, base = PlayerGlass, shadowRadius = 20.dp, fallbackAlpha = 0.7f, activeOverlay = Color.Black.copy(0.28f))
-            .pointerInput(Unit) { detectTapGestures { } }) {
-            ChannelList(session, Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp)) { session.select(it) }
-        }
-    }
-}
-
-/** Groups · search · favourites · channels. Filtering runs only when the query, group or list changes. */
+/** Groups · favourites · channels, laid out vertically as section headers + rows (WebHomeTV style). */
 @Composable
 internal fun ChannelList(session: PlayerSession, modifier: Modifier, onPick: (Int) -> Unit) {
     val pc = IdjDarkColors
     val tv = IdjApp.instance.tvbox
     val channels = session.episodes
-    val groups = remember(channels) { listOf(ALL, FAV) + channels.mapNotNull { it.page?.takeIf { p -> p.isNotBlank() } }.distinct() }
-    var group by remember(channels) { mutableStateOf(session.episode?.page?.takeIf { it.isNotBlank() } ?: ALL) }
-    var query by remember { mutableStateOf("") }
     val favourites = tv.state.favorites
-    val shown = remember(channels, group, query, if (group == FAV) favourites else null) {
-        val q = query.trim()
-        channels.indices.filter { i ->
-            val c = channels[i]
-            when {
-                q.isNotEmpty() -> c.title.contains(q, ignoreCase = true) || c.page?.contains(q, ignoreCase = true) == true
-                group == ALL -> true
-                group == FAV -> c.title in favourites
-                else -> c.page == group
-            }
+    // TV 频道面板：分组纵向铺开——每个分组一段「组标题 + 组内频道行」，无搜索框。
+    val sections = remember(channels, favourites) {
+        val named = channels.mapIndexed { i, c -> i to c }.filter { it.second.page?.isNotBlank() == true }.groupBy { it.second.page!! }
+        buildList {
+            add(Section(ALL.removePrefix("\u0000"), channels.indices.toList()))
+            val favIdx = channels.indices.filter { channels[it].title in favourites }
+            if (favIdx.isNotEmpty()) add(Section(FAV.removePrefix("\u0000"), favIdx))
+            named.forEach { (g, pairs) -> add(Section(g, pairs.map { it.first })) }
         }
     }
     val state = rememberLazyListState()
-    LaunchedEffect(group, channels) { shown.indexOf(session.epIndex).takeIf { it >= 0 }?.let { state.scrollToItem((it - 3).coerceAtLeast(0)) } ?: state.scrollToItem(0) }
+    // 首屏定位到当前频道所在分组段（组标题行也占一个 index：title + rows）。
+    LaunchedEffect(sections, channels) {
+        val cur = session.epIndex
+        var flat = 0
+        var target = 0
+        for (s in sections) {
+            val rowPos = s.rows.indexOf(cur)
+            if (rowPos >= 0) { target = flat + 1 + rowPos; break }
+            flat += 1 + s.rows.size
+        }
+        state.scrollToItem(target.coerceAtLeast(0))
+    }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("频道", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("${shown.size} / ${channels.size}", color = Color.White.copy(0.6f), fontSize = 12.sp)
+            Text("${channels.size} 个频道", color = Color.White.copy(0.6f), fontSize = 12.sp)
         }
-        GlassSearchField(query, { query = it }, Modifier.padding(top = 10.dp), placeholder = "搜索频道", colors = pc, minHeight = 40.dp)
-        LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(groups, key = { it }) { g -> OptionChip(g.removePrefix("\u0000"), g == group && query.isBlank(), onMedia = true, minHeight = 30.dp) { query = ""; group = g } }
-        }
-        if (shown.isEmpty()) Text(if (group == FAV && query.isBlank()) "还没有收藏的频道" else "没有匹配的频道", color = Color.White.copy(0.6f), fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp).align(Alignment.CenterHorizontally))
+        if (sections.isEmpty()) Text("暂无频道", color = Color.White.copy(0.6f), fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp).align(Alignment.CenterHorizontally))
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = state, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(shown, key = { it }, contentType = { 0 }) { i ->
-                val ep = channels[i]
-                ChannelRow(
-                    ep, i + 1, i == session.epIndex, ep.title in favourites,
-                    first = i == session.epIndex,
-                    onStar = { tv.toggleFavorite(ep.title) },
-                ) { onPick(i) }
+            sections.forEach { s ->
+                item(key = "hdr:${s.title}", contentType = { 1 }) {
+                    Text(s.title, color = Color.White.copy(0.55f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 2.dp))
+                }
+                items(s.rows, key = { i -> "ch:$i" }, contentType = { 0 }) { i ->
+                    val ep = channels[i]
+                    ChannelRow(
+                        ep, i + 1, i == session.epIndex, ep.title in favourites,
+                        first = i == session.epIndex,
+                        onStar = { tv.toggleFavorite(ep.title) },
+                    ) { onPick(i) }
+                }
             }
         }
     }
@@ -315,6 +305,9 @@ internal fun ChannelList(session: PlayerSession, modifier: Modifier, onPick: (In
 // not names a list could use for a group of its own
 private const val ALL = "\u0000全部"
 private const val FAV = "\u0000收藏"
+
+/** One vertical section of the channel list: a heading row followed by its channel rows. */
+private data class Section(val title: String, val rows: List<Int>)
 
 /** TV：频道面板打开时，首焦点落在当前频道行；手机端不参与焦点请求。 */
 internal val LocalChannelsFirstFocus = androidx.compose.runtime.staticCompositionLocalOf<FocusRequester> { FocusRequester() }

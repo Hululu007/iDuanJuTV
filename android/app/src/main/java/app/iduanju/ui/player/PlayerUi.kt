@@ -32,8 +32,6 @@ internal class PlayerUi(private val ctx: Context) {
     var fill by mutableStateOf(PlayerPrefs.getFillMode(ctx, tvMode))
         private set
     var showTech by mutableStateOf(false)
-    /** Landscape live: the channel drawer on the right edge. */
-    var channelDrawer by mutableStateOf(false)
     /** TV 直播菜单键脉冲：呼出控制栏后把焦点收回播放器根节点，方向键随即进入控制条。 */
     var tvMenuPulse by mutableStateOf(0)
     /** TV 直播 OK 三段式状态：短按开频道列表，长按收藏频道；数字遥控器会持续发 KeyDown，必须按 repeatCount 分流。 */

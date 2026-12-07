@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import app.iduanju.ui.components.LocalTvMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,26 +95,37 @@ internal fun BoxScope.PanelHost(
     val shown = last[0]
     val metrics = dims.metrics
     val danmaku = shown == PlayerPanel.Danmaku
-    val centered = dims.tablet && !danmaku
     val side = danmaku && dims.landscape
+    // TV 横屏的频道面板走左侧竖列（WebHomeTV 风格），不与平板居中模态混用。
+    val sideStart = shown == PlayerPanel.Channels && dims.landscape && !dims.tablet
+    val centered = dims.tablet && !danmaku && !sideStart
     if (open != null) Box(Modifier.fillMaxSize()
         .background(if (dims.tablet && open != PlayerPanel.Danmaku) Color.Black.copy(0.30f) else Color.Transparent)
         .pointerInput(Unit) { detectTapGestures { ui.panel = null } })
     val channelsFirstFocus = remember { FocusRequester() }
+    val isTv = LocalTvMode.current
+    // TV 频道面板：首焦点走 channelsFirstFocus（挂在当前频道行）；面板宿主的 180ms 兜底在 TV 频道面板打开时也请求它。
+    LaunchedEffect(open, isTv) {
+        if (open == PlayerPanel.Channels && isTv) {
+            delay(180)
+            runCatching { channelsFirstFocus.requestFocus() }
+        }
+    }
     CompositionLocalProvider(LocalPanelFirstFocus provides panelFirstFocus, LocalChannelsFirstFocus provides channelsFirstFocus) {
     AnimatedVisibility(
         open != null,
         when {
             centered -> Modifier.align(Alignment.Center).navigationBarsPadding().padding(24.dp)
             side -> Modifier.align(Alignment.CenterEnd).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp)
+            sideStart -> Modifier.align(Alignment.CenterStart).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp)
             else -> Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(horizontal = 12.dp)
                 .padding(bottom = if (dims.landscape || danmaku) 16.dp else 78.dp)
         },
-        enter = when { centered -> Motion.modalEnter; side -> Motion.sideEnter; else -> Motion.riseEnter },
-        exit = when { centered -> Motion.modalExit; side -> Motion.sideExit; else -> Motion.riseExit },
+        enter = when { centered -> Motion.modalEnter; side -> Motion.sideEnter; sideStart -> Motion.sideEnter; else -> Motion.riseEnter },
+        exit = when { centered -> Motion.modalExit; side -> Motion.sideExit; sideStart -> Motion.sideExit; else -> Motion.riseExit },
     ) {
         val liquid = GlassStylePref.style == GlassStyle.LIQUID
-        val maxW = when { centered -> 540.dp; side -> if (dims.tablet) 380.dp else 340.dp; else -> 520.dp }
+        val maxW = when { centered -> 540.dp; side -> if (dims.tablet) 380.dp else 340.dp; sideStart -> 340.dp; else -> 520.dp }
         val maxH = when { centered -> metrics.heightDp * 0.80f; side -> metrics.heightDp * 0.86f; danmaku -> metrics.heightDp * 0.48f; else -> metrics.heightDp * 0.74f }
         // Grids and channel lists scroll themselves; everything else scrolls as one column.
         val lazy = shown == PlayerPanel.Episodes || shown == PlayerPanel.Channels || shown == PlayerPanel.Guide
@@ -123,7 +133,7 @@ internal fun BoxScope.PanelHost(
             Modifier.widthIn(max = maxW).fillMaxWidth().heightIn(max = maxH.dp)
                 // One glass layer over the video. LIQUID: lens glass plus a smoke layer so the text stays legible over
                 // bright video; FROSTED: dense high-readability fill. Controls inside are plain wells.
-                .glassSurface(RoundedCornerShape(if (centered || danmaku) 28.dp else 24.dp), backdrop = backdrop, dark = true, base = Color(0xFF1C1E24), shadowRadius = 20.dp,
+                .glassSurface(RoundedCornerShape(if (centered || danmaku || sideStart) 28.dp else 24.dp), backdrop = backdrop, dark = true, base = Color(0xFF1C1E24), shadowRadius = 20.dp,
                     fallbackAlpha = if (danmaku) (if (liquid) 0.44f else 0.72f) else (if (liquid) 0.52f else 0.92f),
                     activeOverlay = if (liquid) Color.Black.copy(alpha = if (danmaku) 0.28f else 0.40f) else Color.Black.copy(alpha = 0.10f))
                 .pointerInput(Unit) { detectTapGestures { } }

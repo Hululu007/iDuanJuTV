@@ -72,7 +72,6 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     }
     ui.tvOkOpenChannels = {
         ui.panel = null
-        ui.channelDrawer = false
         ui.showChrome = true
         ui.panel = PlayerPanel.Channels
     }
@@ -120,13 +119,10 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     val scrubbing by remember { derivedStateOf { seekPreview.active } }
     // TV（WebHTV 行为）：控制栏由用户呼出 / 返回键关闭，不自动收起；自动隐藏只属于手机 / 平板。
     val isTv = LocalTvMode.current
-    val tvChromeHeld = isTv || ui.panel != null || scrubbing || ui.channelDrawer || !session.playing
+    val tvChromeHeld = isTv || ui.panel != null || scrubbing || !session.playing
     LaunchedEffect(ui.showChrome, tvChromeHeld, session.playing) {
         if (ui.showChrome && !tvChromeHeld) { delay(4_000); if (!tvChromeHeld) ui.showChrome = false }
     }
-    // Leaving landscape closes the drawer; the panel takes over in portrait.
-    LaunchedEffect(dims.landscape) { if (!dims.landscape) ui.channelDrawer = false }
-
     // Pad 双栏选集只属于大屏平板；TV 不进入这条路径。
     val rootFocus = remember { FocusRequester() }
     val menuControlFocus = remember { FocusRequester() }
@@ -138,8 +134,8 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
             runCatching { rootFocus.requestFocus() }
         }
     }
-    LaunchedEffect(isTv, ui.showChrome, ui.panel, ui.channelDrawer) {
-        if (isTv && !ui.showChrome && ui.panel == null && !ui.channelDrawer) runCatching { rootFocus.requestFocus() }
+    LaunchedEffect(isTv, ui.showChrome, ui.panel) {
+        if (isTv && !ui.showChrome && ui.panel == null) runCatching { rootFocus.requestFocus() }
     }
     // 直播按菜单键呼出控制栏：焦点若在刚关闭的面板里会被带走，这里钉回根节点，方向键即可走进控制条。
     LaunchedEffect(ui.tvMenuPulse) {
@@ -191,7 +187,7 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
     if (e.type != KeyEventType.KeyDown) {
         if (e.type == KeyEventType.KeyUp && nativeCode in TV_OK_KEYS) {
             // KeyUp 收尾：长按已经完成动作时直接复位；短按在这里才打开频道列表，避免数字遥控器把短按误判成长按。
-            if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer) {
+            if (session.live && !ui.showChrome && ui.panel == null) {
                 if (ui.tvOkLongFired) {
                     ui.tvOkArmed = false
                     ui.tvOkLongFired = false
@@ -210,7 +206,7 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
         return false
     }
     // 直播且无控制栏/面板/抽屉时拦截 OK KeyDown：repeatCount==0 先武装短按，repeat 进入长按收藏。
-    if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer && nativeCode in TV_OK_KEYS) {
+    if (session.live && !ui.showChrome && ui.panel == null && nativeCode in TV_OK_KEYS) {
         if (androidEvent.repeatCount == 0 && !ui.tvOkArmed) {
             ui.tvOkArmed = true
             ui.tvOkLongFired = false
@@ -225,9 +221,9 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
     }
     // When a TV control/panel owns focus, let Compose deliver every D-pad/OK event to that focused target.
     // The root fallback handles only keys while chrome is hidden or when no panel/drawer is active.
-    val tvChildOwnsFocus = ui.showChrome || ui.panel != null || ui.channelDrawer
+    val tvChildOwnsFocus = ui.showChrome || ui.panel != null
     // Live playback owns directional keys while the live control row is closed; open panels retain D-pad focus navigation.
-    if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null || ui.channelDrawer)) return false
+    if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null)) return false
     if (session.live) {
         when (nativeCode) {
             AndroidKeyEvent.KEYCODE_DPAD_UP -> { if (session.hasPrev) session.prev(); return true }
@@ -255,7 +251,6 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
         AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A -> {
             when {
                 ui.panel != null -> return false // 面板内部自己处理焦点与选中
-                ui.channelDrawer -> { ui.channelDrawer = false; return true }
                 session.centerSuppressed -> { session.centerSuppressed = false; ui.showChrome = true; return true }
                 // 对齐 FongMi：控制栏隐藏时 OK 只负责呼出控制栏并落焦首个控制项；
                 // 控制栏已显示时把 OK 交给当前聚焦的控件（播放/暂停在中央大按钮上）。
@@ -266,7 +261,6 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
         AndroidKeyEvent.KEYCODE_MENU -> {
             // 对齐 FongMi onMenu → showControl：所有播放模式统一呼出控制栏并落焦到首个控制项。
             ui.panel = null
-            ui.channelDrawer = false
             ui.showChrome = true
             ui.tvMenuPulse++
             return true
@@ -288,7 +282,6 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
             // WebHTV：控制栏或面板显示时，返回键先收界面；隐藏时才退出播放。
             when {
                 ui.panel != null -> { ui.panel = null; return true }
-                ui.channelDrawer -> { ui.channelDrawer = false; return true }
                 ui.showChrome -> { ui.showChrome = false; ui.panel = null; return true }
                 else -> { onBack(); return true }
             }
@@ -306,7 +299,7 @@ private fun PlayerStage(
     BoxWithConstraints(modifier.background(Color.Black).clipToBounds()) {
         val isTv = LocalTvMode.current
         val aspect = if (constraints.maxHeight > 0) constraints.maxWidth.toFloat() / constraints.maxHeight else 0.5625f
-        val controls = ui.showChrome || ui.panel != null || ui.channelDrawer || session.error != null || nextDrama.countdownOn
+        val controls = ui.showChrome || ui.panel != null || session.error != null || nextDrama.countdownOn
         // One backdrop layer for every glass surface over the video; recorded only while one of them shows.
         val layer = rememberLayerBackdrop { drawRect(Color.Black); drawContent() }
         val backdrop: Backdrop? = if (controls && !isTv) layer else null

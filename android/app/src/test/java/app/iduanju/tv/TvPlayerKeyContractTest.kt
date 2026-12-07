@@ -37,7 +37,7 @@ class TvPlayerKeyContractTest {
         assertTrue(body.contains("KEYCODE_DPAD_DOWN -> { if (session.hasNext) session.next(); return true }"))
         assertTrue(body.contains("KEYCODE_DPAD_LEFT -> { session.switchSource(-1); return true }"))
         assertTrue(body.contains("KEYCODE_DPAD_RIGHT -> { session.switchSource(1); return true }"))
-        assertTrue(body.contains("(!session.live || ui.panel != null || ui.channelDrawer)"))
+        assertTrue(body.contains("(!session.live || ui.panel != null)"))
         val session = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerSession.kt")
         assertTrue(session.contains("fun switchSource(direction: Int = 1)"))
         assertTrue(session.contains("(lineIndex + direction).mod(lines.size)"))
@@ -59,15 +59,14 @@ class TvPlayerKeyContractTest {
     @Test
     fun ok_playPause_withPanelPassthrough() {
         val panel = indexOf("ui.panel != null -> return false")
-        val drawer = indexOf("ui.channelDrawer -> { ui.channelDrawer = false; return true }")
         val toggle = body.indexOf("session.togglePlay()")
-        assertTrue("面板打开时 OK 必须让给面板，不能直接播放", panel >= 0 && toggle > panel && drawer > panel)
+        assertTrue("面板打开时 OK 必须让给面板，不能直接播放", panel >= 0 && toggle > panel)
     }
 
     @Test
     fun liveHiddenOk_threeStageFavoriteAndChannels() {
         val src = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt")
-        assertTrue("直播隐藏控制栏时必须先武装 OK KeyDown", body.contains("if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer && nativeCode in TV_OK_KEYS)"))
+        assertTrue("直播隐藏控制栏时必须先武装 OK KeyDown", body.contains("if (session.live && !ui.showChrome && ui.panel == null && nativeCode in TV_OK_KEYS)"))
         assertTrue("长按必须使用 Android KeyEvent repeatCount", body.contains("androidEvent.repeatCount > 0"))
         assertTrue("长按动作必须指向收藏回调", body.contains("ui.tvOkFavorite?.invoke()"))
         assertTrue("短按必须在 KeyUp 打开频道列表", body.contains("ui.tvOkOpenChannels?.invoke()"))
@@ -83,7 +82,7 @@ class TvPlayerKeyContractTest {
         val branch = body.substring(start, body.indexOf("return true", start))
         assertTrue("MENU 必须呼出控制栏", branch.contains("ui.showChrome = true"))
         assertTrue("MENU 必须关闭当前面板", branch.contains("ui.panel = null"))
-        assertTrue("MENU 必须关闭频道抽屉", branch.contains("ui.channelDrawer = false"))
+        assertTrue("MENU 必须关闭当前面板", branch.contains("ui.panel = null"))
         assertTrue("MENU 必须打焦点脉冲", branch.contains("ui.tvMenuPulse++"))
         assertTrue("控制栏行为不按直播/点播分支", !branch.contains("if (session.live)"))
         assertTrue("方向键菜单不应继续压成手机式 10 秒处理", !branch.contains("PlayerPanel.Speed"))
@@ -100,8 +99,8 @@ class TvPlayerKeyContractTest {
 
     @Test
     fun visibleChromeGivesAllDpadAndOkEventsToFocusedControls() {
-        indexOf("val tvChildOwnsFocus = ui.showChrome || ui.panel != null || ui.channelDrawer")
-        indexOf("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null || ui.channelDrawer)) return false")
+        indexOf("val tvChildOwnsFocus = ui.showChrome || ui.panel != null")
+        indexOf("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null)) return false")
         assertTrue(TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt").contains("private val TV_DPAD_KEYS = setOf"))
     }
 
