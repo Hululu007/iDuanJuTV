@@ -53,7 +53,6 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
     var isError by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // 返回键和服务器配置必须使用不同请求器；同一个 FocusRequester 绑定两个节点会导致请求目标不确定。
-    val backFocus = remember { FocusRequester() }
     val serverFocus = remember { FocusRequester() }
     val usernameFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
@@ -127,7 +126,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
 
     // WebDAV 局部启用遥控模式，不改变应用其他页面的焦点行为。
     CompositionLocalProvider(LocalTvMode provides remoteWebDav) {
-    SettingsPage("WebDAV 多端同步", onBack, tvBackFocus = backFocus, tvBackDown = serverFocus) {
+    SettingsPage("WebDAV 多端同步", onBack, tvInitialFocus = if (remoteWebDav) serverFocus else null) {
         Row(
             Modifier.fillMaxWidth().dsCard(20.dp).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +158,6 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                         sub = "地址 | 账号 | 密码 | 远程目录，一次推送四项",
                         trailing = if (sync.isConfigured) "已配置" else null,
                         focusRequester = serverFocus,
-                        focusUp = backFocus,
                         focusDown = autoSyncFocus,
                     ) {
                         openQr(
@@ -185,7 +183,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                     }
                 } else {
                     GlassTextField(
-                        fieldModifier = Modifier.focusRequester(serverFocus).focusProperties { up = backFocus; down = usernameFocus },
+                        fieldModifier = Modifier.focusRequester(serverFocus).focusProperties { down = usernameFocus },
                         value = sync.serverURL,
                         onValueChange = { sync.serverURL = it },
                         placeholder = "服务器地址，如 https://dav.jianguoyun.com/dav/",

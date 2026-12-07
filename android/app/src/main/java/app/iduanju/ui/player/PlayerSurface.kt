@@ -30,22 +30,13 @@ import androidx.media3.ui.PlayerView
 import app.iduanju.core.hongguo.HGEpisode
 import app.iduanju.ui.components.Motion
 
-/** Centre-zone drag distances. */
-internal object EpisodeSwipe {
-    /** Fraction of the player height (capped at [MAX]) the drag must pass before releasing switches the episode. */
-    const val THRESHOLD = 0.14f
-    val MAX = 105.dp
-    val FLICK_VELOCITY = 750.dp
-    val FLICK_DISTANCE = 36.dp
-}
-
 /**
  * The video with everything that moves with it: 画面比例 zoom, the follow-finger offset, the first-frame handoff and
  * the neighbouring episode / channel sliding in. Drag and zoom are read in layer blocks, so they redraw without
  * recomposing.
  */
 @Composable
-internal fun PlayerSurface(session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, aspect: Float, height: Float, nextDrama: NextDramaController, modifier: Modifier = Modifier) {
+internal fun PlayerSurface(session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, aspect: Float, modifier: Modifier = Modifier) {
     // 画面比例 铺满: a Compose-side zoom of the FIT-sized video. PlayerView.resizeMode = ZOOM only re-lays out the inner
     // AspectRatioFrameLayout, which the AndroidView holder often skips (outer size unchanged), and does nothing visible
     // for 9:16 sources that already match the screen or carry baked-in letterbox bars.
@@ -55,7 +46,7 @@ internal fun PlayerSurface(session: PlayerSession, ui: PlayerUi, enhance: Enhanc
     }
     val zoom = animateFloatAsState(target, tween(Motion.MEDIUM), label = "videoZoom")
     Box(modifier.background(Color.Black)) {
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = ui.dragY }) {
+        Box(Modifier.fillMaxSize()) {
             VideoView(session, enhance, Modifier.fillMaxSize().clipToBounds().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
         }
         if (session.shade) Box(Modifier.fillMaxSize().background(Color.Black))
@@ -66,7 +57,6 @@ internal fun PlayerSurface(session: PlayerSession, ui: PlayerUi, enhance: Enhanc
                     contentScale = if (ui.fill) ContentScale.Crop else ContentScale.Fit)
             }
         }
-        DragNeighbour(session, ui, height, nextDrama)
     }
 }
 
@@ -106,24 +96,6 @@ private fun VideoView(session: PlayerSession, enhance: EnhanceState, modifier: M
         onRelease = { it.player = null },
         modifier = modifier,
     )
-}
-
-/** What slides in under the finger: next / previous episode, channel, or the recommended drama after the last episode. */
-@Composable
-private fun DragNeighbour(session: PlayerSession, ui: PlayerUi, height: Float, nextDrama: NextDramaController) {
-    val dir by remember(ui) { derivedStateOf { if (ui.dragY < -0.5f) 1 else if (ui.dragY > 0.5f) -1 else 0 } }
-    if (dir == 0) return
-    val index = session.neighbour(dir)
-    val ep = index?.let { session.episodes.getOrNull(it) }
-    val place = Modifier.fillMaxSize().graphicsLayer { translationY = ui.dragY + if (dir > 0) height else -height }
-    if (ep != null) {
-        if (session.channelList) ChannelPreview(ep, index + 1, place) else EpisodeFramePreview(ep, ui.fill, place)
-        return
-    }
-    val pick = nextDrama.swipePick?.takeIf { dir > 0 } ?: return
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { minOf(height * EpisodeSwipe.THRESHOLD, EpisodeSwipe.MAX.toPx()) }
-    val armed by remember(threshold) { derivedStateOf { kotlin.math.abs(ui.dragY) > threshold } }
-    NextDramaSwitchPreview(pick = pick, armed = armed, modifier = place)
 }
 
 /** The cached first video frame, or a clean black card with the episode number. */

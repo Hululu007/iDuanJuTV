@@ -19,7 +19,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +39,6 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private class FavoriteItem(val sid: String, val title: String, val cover: String)
 
@@ -144,8 +142,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         }
         item("library", "group") {
             GroupItem {
-                LinkRow("观看历史", ProfileIcons.history, trailing = lib.history.size.takeIf { it > 0 }?.toString()) { go("library/history") }
-                RowDivider()
                 LinkRow("我的收藏", ProfileIcons.heart, trailing = "${lib.favorites.size}") { go("library/favorites") }
             }
         }
@@ -157,22 +153,6 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
                     sub = "与手机版双向合并进度、收藏、插件与 TVBox 配置") { go("webdav") }
             }
         }
-        // TV 不需要「阅读与频道」块（硬规定：仅 LocalTvMode 门控，手机/平板不变）。
-        if (!isTv) item("content", "group") {
-            GroupItem("阅读与频道") {
-                val tgCount = ia.tg.visible(ia.cms.adultUnlocked).size
-                LinkRow("Telegram 频道", ProfileIcons.telegram, trailing = tgCount.takeIf { it > 0 }?.let { "$it 个" }) {
-                    go(if (tgCount > 0) "home/channels" else "channels")
-                }
-                if (ia.manga.providers.isNotEmpty()) {
-                    RowDivider()
-                    LinkRow("漫画", ProfileIcons.manga, trailing = ia.manga.favorites.size.takeIf { it > 0 }?.let { "收藏 $it" }) { go("home/manga") }
-                }
-                RowDivider()
-                LinkRow("下载管理", ProfileIcons.download, trailing = "暂未支持") { notify("Android 版暂不支持离线下载") }
-            }
-        }
-        if (!isTv) item("look", "group") { GroupItem("外观") { AppearanceRows() } }
         item("about", "group") {
             GroupItem {
                 val up = ia.updater
@@ -360,25 +340,6 @@ internal fun CoverCell(title: String, cover: String, modifier: Modifier = Modifi
             AdaptivePosterImage(cover, null, Modifier.fillMaxSize())
         }
         Text(title, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** 玻璃质感 + 通透度; its own scope so dragging the slider recomposes only these rows. */
-@Composable
-private fun AppearanceRows() {
-    val c = IdjThemeColors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("玻璃质感", color = c.text, fontSize = 16.sp)
-        SegmentedTabs(GlassStyle.entries, GlassStylePref.style, { it.label }, { GlassStylePref.update(it) })
-        if (GlassStylePref.style == GlassStyle.LIQUID) {
-            val strength = GlassStylePref.strength
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("通透度", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Text("${(strength * 100).roundToInt()}%", color = c.secondary, fontSize = 13.sp)
-            }
-            GlassSlider(strength, { GlassStylePref.updateStrength(it) }, Modifier.testTag("profile.glass.strength"),
-                label = "通透度", valueText = { "${(it * 100).roundToInt()}%" })
-        }
     }
 }
 

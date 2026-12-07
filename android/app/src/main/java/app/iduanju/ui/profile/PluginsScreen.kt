@@ -23,7 +23,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -316,7 +315,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                                     Text(s.error ?: s.url, color = if (s.error == null) c.secondary else c.accentWarm, fontSize = if (isTv) 13.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 PlainIconButton(Icons.Outlined.Delete, "删除订阅", modifier = if (isTv && deleteFocus != null) Modifier.focusRequester(deleteFocus) else Modifier,
-                                    focusUp = tvBack.takeIf { isTv && deleteFocus != null }, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
+                                    focusUp = null, tint = c.danger, iconSize = if (isTv) 24.dp else 20.dp) { removing = "sub:${s.url}" to (s.name.ifEmpty { s.url }) }
                             }
                             if (s.plugins.none { (it.adult != true || adult) && store.entryVisible(it.type, it.name, it.id) } &&
                                 s.cms.none { it.adult != true || adult }) {
@@ -434,7 +433,6 @@ fun PluginsScreen(onBack: () -> Unit) {
         ) { text ->
             dialog = null; run { describe(store.interpret(text)) }
         }
-        "paste" -> if (!isTv) PasteDialog(onDismiss = { dialog = null }) { text -> dialog = null; run { describe(store.interpret(text, "paste")) } }
         "cms" -> CMSDialog(
             isTv = isTv,
             onScan = { qrReturnDialog = "cms"; dialog = null; qrNotice = null; qrImport = QrImportServer() },
@@ -569,16 +567,6 @@ private fun InputDialog(
                 focusUp = inputFocus, focusDown = cancelFocus, iconSize = 26.dp, onClick = onScan,
             )
         }
-    })
-}
-
-@Composable
-private fun PasteDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    val clip = LocalClipboardManager.current
-    var text by remember { mutableStateOf("") }
-    GlassConfirm(onDismiss, "粘贴插件内容", "安装", { onDone(text) }, confirmEnabled = text.isNotBlank(), content = {
-        GlassTextField(text, { text = it }, placeholder = ".idjplugin、M3U 频道列表或 TVBox JSON 配置", singleLine = false, minLines = 5, maxLines = 8, fontSize = 13.sp)
-        TextAction("从剪贴板粘贴") { clip.getText()?.text?.let { text = it } }
     })
 }
 

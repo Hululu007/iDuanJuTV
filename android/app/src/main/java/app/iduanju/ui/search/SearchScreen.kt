@@ -374,7 +374,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (onBack != null) {
+                if (onBack != null && !isTv) {
                     GlassIconButton(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         "返回",

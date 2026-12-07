@@ -22,6 +22,8 @@ import app.iduanju.core.tvbox.Sniffer
 import app.iduanju.core.tvbox.TVBoxUrl
 import app.iduanju.core.util.NetGuard
 import app.iduanju.core.util.ProviderException
+import app.iduanju.tvbox.NetdiskAuth
+import app.iduanju.ui.components.SiteVerifyHost
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,12 +45,33 @@ class WebSniffer(private val ctx: Context, private val ownPort: () -> Int) : Sni
     private val gate = Semaphore(2)
 
     override suspend fun sniff(r: SniffRequest): SniffResult = gate.withPermit {
+        // 网盘分享页必须先有登录态：先弹可见扫码窗口，登录后 Cookie 落盘，再交给隐藏嗅探。
+        // 这一步在解析线程（非主线程）执行，SiteVerifyHost 只在 IO 线程等待，不影响遥控焦点链。
+        // 只有设备真能用 WebView 时才去弹窗/嗅探；没有 WebView 的盒子直接给出提示，
+        // 不创建任何 WebView（创建本身就是这类盒子退出的主要来源）。
+        val hasWebView = SiteVerifyHost.webViewAvailable(ctx)
+        if (NetdiskAuth.isNetdisk(r.url) && !NetdiskAuth.hasSession(r.url) && hasWebView) {
+            // 取消也继续按匿名身份嗅探：公开分享页可能不需要登录，不能因为用户不扫码就直接失败。
+            withContext(Dispatchers.IO) {
+                SiteVerifyHost.requestUserVerificationBlocking("网盘登录", r.url, autoOnNetdiskLogin = true) { cookies, _ ->
+                    NetdiskAuth.store(r.url, cookies)
+                }
+            }
+        }
         val found = CompletableDeferred<SniffResult>()
         val checks = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var view: WebView? = null
         try {
             // assigned before anything can fail: a cancellation or a header the browser refuses must still find it
-            withContext(Dispatchers.Main) { WebView(ctx).let { view = it; open(it, r, found, checks) } }
+            withContext(Dispatchers.Main) {
+                // 部分电视盒子没有可用的 WebView 实现，创建失败必须变成可读错误，不能让进程退出。
+                if (!hasWebView) throw ProviderException.unsupported("此设备没有可用的网页组件，无法解析这个网盘分享页")
+                val created = runCatching { WebView(ctx) }.getOrElse { e ->
+                    throw ProviderException.unsupported("此设备没有可用的网页组件，无法嗅探这个站点：" + (e.message ?: "WebView 创建失败"))
+                }
+                view = created
+                open(created, r, found, checks)
+            }
             withTimeoutOrNull(r.timeoutMs) { found.await() } ?: throw ProviderException.upstream("解析超时，没有嗅探到播放地址")
         } finally {
             checks.cancel()
@@ -58,6 +81,9 @@ class WebSniffer(private val ctx: Context, private val ownPort: () -> Int) : Sni
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun open(view: WebView, r: SniffRequest, found: CompletableDeferred<SniffResult>, checks: CoroutineScope) {
+        // 与 FongMi 的 CustomWebView 一致：硬件层 + 渲染优先级，避免老盒子上隐藏 WebView 白屏/被回收后拖死进程。
+        runCatching { view.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null) }
+        runCatching { view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false) }
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -130,6 +156,11 @@ class WebSniffer(private val ctx: Context, private val ownPort: () -> Int) : Sni
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            // 渲染进程被系统回收：先摘掉回调与视图，再让这次解析失败，不要连累主进程。
+            view.webViewClient = WebViewClient()
+            view.webChromeClient = null
+            runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+            runCatching { view.removeAllViews() }
             found.completeExceptionally(ProviderException.upstream("解析页面崩溃"))
             return true
         }

@@ -15,7 +15,8 @@ class TvManifestContractTest {
     @Test
     fun leanbackLauncherCategoryPresent() {
         assertTrue("TV 桌面必须有 LEANBACK_LAUNCHER 入口", manifest.contains("android.intent.category.LEANBACK_LAUNCHER"))
-        assertTrue("原手机 LAUNCHER 必须保留（同一 APK 双端）", manifest.contains("android.intent.category.LAUNCHER"))
+        // 兼容旧 TV 启动器必须保留 LAUNCHER；手机残留由 LEANBACK_LAUNCHER + TV-only 构建约束控制。
+        assertTrue("兼容旧 TV 启动器必须保留 LAUNCHER", manifest.contains("android.intent.category.LAUNCHER"))
     }
 
     @Test
@@ -28,10 +29,7 @@ class TvManifestContractTest {
 
     @Test
     fun touchscreenFeatureNotRequired() {
-        assertTrue(
-            "touchscreen 必须 required=false，否则遥控设备装不上",
-            Regex("<uses-feature[^>]*android:name=\"android\\.hardware\\.touchscreen\"[^>]*android:required=\"false\"").containsMatchIn(manifest),
-        )
+        assertTrue("touchscreen 声明已移除", !manifest.contains("android.hardware.touchscreen"))
     }
 
     @Test

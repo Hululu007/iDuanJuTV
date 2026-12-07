@@ -18,8 +18,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1656
-        versionName = "1.6.56-android"
+        versionCode = 1657
+        versionName = "1.6.57-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaquopy requires an explicit ABI list (each one costs about 17 MB): ARM by default, emulators with
         // -Pidj.abis=arm64-v8a,armeabi-v7a,x86_64. Without Python every ABI of the native dependencies is packaged.
@@ -80,7 +80,14 @@ if (withPython) {
         defaultConfig {
             // newest Python with wheels for both 32- and 64-bit ARM
             version = "3.11"
-            pip { listOf("requests", "lxml", "pycryptodome", "pyquery", "cssselect<1.6", "beautifulsoup4", "soupsieve<2.8").forEach { install(it) } }
+            // 覆盖 TVBox Python 站点常用依赖；WebHTV 式 getDependence/loadModule 也依赖这些纯 Python 包。
+            pip {
+                listOf(
+                    "requests", "lxml", "pycryptodome", "pyquery", "cssselect<1.6", "beautifulsoup4", "soupsieve<2.8",
+                    "ujson", "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1",
+                    "lxml_html_clean",
+                ).forEach { install(it) }
+            }
         }
         sourceSets.getByName("main") { setSrcDirs(listOf(layout.buildDirectory.dir("generated/tvbox-py").get().asFile)) }
     }

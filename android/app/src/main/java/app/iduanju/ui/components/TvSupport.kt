@@ -7,6 +7,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.iduanju.ui.theme.IdjThemeColors
@@ -117,6 +121,62 @@ fun Modifier.tvLongPressKey(
             true
         } else false
     }
+}
+
+/**
+ * 直播频道行的 TV 遥控动作：短按 OK = 播放，长按 OK = 收藏 / 取消收藏。
+ * 手机端不启用；焦点规则与 [tvFocusHighlight] 相同——modifier 链必须为
+ * `.tvFocusHighlight().focusable().onKeyEvent(...).semantics(...)`。
+ */
+fun Modifier.tvLongPressOkFavorite(
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+): Modifier = composed {
+    if (!LocalTvMode.current) return@composed this
+    val latestPlay by rememberUpdatedState(onClick)
+    val latestFavorite by rememberUpdatedState(onLongPress)
+    // KeyDown 的 repeatCount：0 = 第一次按下；>0 = 系统长按后开始重复。
+    var pressRepeatCount by remember { mutableStateOf(-1) }
+    var longPressFired by remember { mutableStateOf(false) }
+    this
+        .focusable()
+        .onKeyEvent { e ->
+            when (e.type) {
+                KeyEventType.KeyDown -> when (e.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                    AndroidKeyEvent.KEYCODE_ENTER,
+                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
+                    AndroidKeyEvent.KEYCODE_BUTTON_A -> {
+                        if (e.nativeKeyEvent.repeatCount == 0) {
+                            pressRepeatCount = 0
+                            longPressFired = false
+                            false
+                        } else {
+                            if (!longPressFired) {
+                                longPressFired = true
+                                latestFavorite()
+                            }
+                            true
+                        }
+                    }
+                    else -> false
+                }
+                KeyEventType.KeyUp -> when (e.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                    AndroidKeyEvent.KEYCODE_ENTER,
+                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
+                    AndroidKeyEvent.KEYCODE_BUTTON_A -> {
+                        if (!longPressFired) latestPlay()
+                        pressRepeatCount = -1
+                        longPressFired = false
+                        true
+                    }
+                    else -> false
+                }
+                else -> false
+            }
+        }
+        .semantics { role = Role.Button }
 }
 
 /**

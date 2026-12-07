@@ -4,16 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,15 +21,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.iduanju.IdjApp
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.theme.IdjDarkColors
 
 /**
  * TV 播放器外壳（对齐 FongMi TV，仅在 [app.iduanju.ui.components.LocalTvMode] 下使用）：
- * - 左上：返回 · 标题 · 分辨率；下面一行弱化的集数。
- * - 右侧竖排圆形图标：播放信息 / 锁屏 / 弹幕 / 收藏。
+ * - 左上：标题 · 分辨率；下面一行弱化的集数（TV 不显示返回三角，BACK 键返回）。
  * - 底部：细进度条（左当前 · 右总长）+ 一行纯文字操作项，无图标、无玻璃卡片。
  *
  * 手机 / 平板仍走 PlayerChrome 的原有布局，这段代码不会被组合。
@@ -51,8 +44,6 @@ internal fun TvTopBar(
             .graphicsLayer { this.alpha = alpha() },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CircleBtn(Icons.AutoMirrored.Filled.ArrowBackIos, "返回", enabled, 44.dp, 20.dp, onClick = onBack)
-            Spacer(Modifier.width(14.dp))
             Text(
                 d?.title.orEmpty().ifEmpty { if (session.channelList) session.episode?.title.orEmpty() else "" },
                 color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1,
@@ -69,48 +60,6 @@ internal fun TvTopBar(
                 label, color = Color.White.copy(0.62f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 58.dp, top = 4.dp),
             )
-        }
-    }
-}
-
-/** Right-hand vertical icon rail (FongMi: ⓘ / lock / danmaku). */
-@Composable
-internal fun TvSideRail(session: PlayerSession, ui: PlayerUi, enabled: Boolean, modifier: Modifier = Modifier) {
-    val pc = IdjDarkColors
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CircleBtn(
-            Icons.Filled.Info, "播放信息", true, 44.dp, 21.dp,
-            tint = if (ui.showTech) pc.accent else Color.White,
-        ) { ui.showTech = !ui.showTech }
-        if (session.danmakuCapable && !session.channelList) {
-            CircleBtn(
-                Icons.Filled.ChatBubbleOutline, "弹幕", enabled, 44.dp, 21.dp,
-                tint = if (ui.danmaku) pc.accent else Color.White,
-            ) {
-                ui.applyDanmaku(!ui.danmaku)
-                session.hint = if (ui.danmaku) "弹幕：开启" else "弹幕：关闭"
-            }
-        }
-        if (!session.queued) {
-            val lib = IdjApp.instance.library
-            if (session.channelList) {
-                val tv = IdjApp.instance.tvbox
-                val name = session.episode?.title.orEmpty()
-                val fav = tv.isFavorite(name)
-                CircleBtn(
-                    if (fav) Icons.Filled.Star else Icons.Filled.StarBorder, if (fav) "取消收藏频道" else "收藏频道",
-                    enabled && name.isNotEmpty(), 44.dp, 21.dp, tint = if (fav) pc.accent else Color.White,
-                ) {
-                    tv.toggleFavorite(name)
-                    session.hint = if (fav) "已取消收藏" else "已收藏频道"
-                }
-            } else {
-                val fav = lib.isFavorite(session.seriesId)
-                CircleBtn(
-                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "取消收藏" else "收藏",
-                    enabled, 44.dp, 21.dp, tint = if (fav) pc.accent else Color.White,
-                ) { session.detail?.let { lib.toggleFavorite(session.seriesId, it.title, it.cover) } }
-            }
         }
     }
 }
@@ -179,24 +128,25 @@ internal fun TvConsole(
 private fun RowScope.TvVodRow(session: PlayerSession, ui: PlayerUi, enabled: Boolean, first: FocusRequester?) {
     val dm = session.danmakuCapable
     val showIntro by remember(session) { derivedStateOf { session.clock.pos < 15_000 && session.clock.dur > 45_000 } }
-    // 直播行（用户确认顺序）：播放/暂停 · 线路 · 画面 · 音轨字幕 · 节目单(EPG) · 直播源 · 换源。
-    // 下一集 · 上一集 · 选集 · 重置 · 换源 · 播放器 · 播放参数 · 倍速 · 画面 · 音轨字幕 · 弹幕 · 片头
+    // 用户确认的点播菜单：播放/暂停 · 上一集/下一集 · 选集 · 线路 · 倍速 · 画面 · 音轨字幕 ·
+    // 播放器 · 重置 · 弹幕 · 跳过片头。不保留手机面板残留。
     val hasPrev = if (session.queued) false else session.hasPrev
     val hasNext = if (session.queued) false else session.hasNext
-    TvTextChip("下一集", ui.panel == PlayerPanel.Episodes, enabled && hasNext, first) { session.next() }
-    TvTextChip("上一集", ui.panel == PlayerPanel.Episodes, enabled && hasPrev) { session.prev() }
+    TvTextChip(if (session.playing) "暂停" else "播放", false, enabled, first) { session.togglePlay(); ui.showChrome = true }
+    // 下一集 / 上一集是一次性动作，不进入选集面板；只有「选集」本身才高亮选集面板。
+    if (hasNext) TvTextChip("下一集", false, enabled) { session.next() }
+    TvTextChip("上一集", false, enabled && hasPrev) { session.prev() }
     TvTextChip("选集", ui.panel == PlayerPanel.Episodes, enabled) { ui.toggle(PlayerPanel.Episodes) }
-    TvTextChip("重置", false, enabled) { session.retry() }
     if (session.multiLine) {
         val line = session.line?.name?.ifBlank { null } ?: "线路 ${session.currentLineIndex + 1}"
         TvTextChip(line, ui.panel == PlayerPanel.Quality, enabled) { ui.toggle(PlayerPanel.Quality) }
     }
-    // WebHTV 的“播放器”在本项目对应播放器设置面板；硬解切换尚无独立运行时能力，故不伪造动作。
-    TvTextChip("播放器", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
-    TvTextChip("播放参数", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
     TvTextChip("倍速 ${speedText(session.speed)}", session.speed != 1f, enabled) { ui.toggle(PlayerPanel.Speed) }
     TvTextChip(if (ui.fill) "画面 铺满" else "画面 适应", ui.fill, enabled) { ui.applyFill(!ui.fill) }
     TvTextChip("音轨字幕", ui.panel == PlayerPanel.Tracks, enabled) { ui.toggle(PlayerPanel.Tracks) }
+    // “播放器”保留为播放器设置面板；硬解切换尚无独立运行时能力，不伪造动作。
+    TvTextChip("播放器", ui.panel == PlayerPanel.More, enabled) { ui.toggle(PlayerPanel.More) }
+    TvTextChip("重置", false, enabled) { session.retry() }
     // WebHTV 有“定时 / 循环”，本项目已有真实定时能力，循环能力未实现不伪造。
     TvTextChip(if (session.sleepMode == 0) "定时 关" else if (session.sleepMode < 0) "定时 本集完" else "定时 ${session.sleepMode}分", session.sleepMode != 0, enabled) {
         session.setSleep(
@@ -231,7 +181,8 @@ private fun RowScope.TvLiveRow(session: PlayerSession, ui: PlayerUi, dims: Playe
     if (meta?.guide == true) TvTextChip("节目单", ui.panel == PlayerPanel.Guide, enabled) { ui.toggle(PlayerPanel.Guide) }
     TvTextChip("直播源", ui.channelDrawer || ui.panel == PlayerPanel.Channels, enabled) { openChannels() }
     // WebHomeTV 的「换源」在直播菜单行保留（频道内已有多线路时左右键也能换）。
-    TvTextChip("换源", ui.panel == PlayerPanel.Quality, enabled && session.canSwitchSource) {
+    // 换源是立即动作，不打开线路面板；否则会与「线路」同时高亮。
+    TvTextChip("换源", false, enabled && session.canSwitchSource) {
         session.switchSource(1)
     }
 }

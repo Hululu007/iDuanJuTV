@@ -98,30 +98,27 @@ class TvLayoutContractTest {
         val toolbar = hub.indexOf("SegmentedTabs(listOf(0, 1)")
         val row = hub.indexOf("Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)")
         assertTrue("站点搜索在模式切换右侧并共用顶部栏", row >= 0 && toolbar > row && field > toolbar && field < hub.indexOf("RoundIconButton(Icons.Rounded.Settings"))
-        assertTrue(TvRepo.methodBody(screen, "private fun VodSection(").contains("if (!isTv) TvSearchField("))
+        assertTrue("重复的站点搜索框已移除", !TvRepo.methodBody(screen, "private fun VodSection(").contains("TvSearchField("))
     }
 
     @Test
     fun tvHomeSearchAndFilterAreRightAlignedWithDirectedFocus() {
         val home = TvRepo.read("android/app/src/main/java/app/iduanju/ui/home/HomeScreen.kt")
-        assertTrue(home.contains("if (!isTvMode) {"))
-        assertTrue(home.contains("home.search"))
-        assertTrue(home.contains("home.filter"))
+        assertTrue("手机搜索/筛选条已删除", !home.contains("home.search") && !home.contains("home.filter"))
     }
 
     @Test
     fun tvHomeOmitsDuplicateSearchFilterStrip() {
         val home = TvRepo.read("android/app/src/main/java/app/iduanju/ui/home/HomeScreen.kt")
-        assertTrue(home.contains("if (!isTvMode) {"))
-        assertTrue(home.contains("home.search"))
-        assertTrue(home.contains("home.filter"))
+        assertTrue("手机搜索/筛选条已删除", !home.contains("home.search") && !home.contains("home.filter"))
     }
 
     @Test
-    fun tvLiveOmitsChannelSearchBox() {
+    fun tvLiveSearchIsAtHubTopOnly() {
         val source = TvRepo.read("android/app/src/main/java/app/iduanju/tvbox/TVBoxHubScreen.kt")
         val live = TvRepo.methodBody(source, "private fun LiveSection(")
-        assertTrue(live.contains("if (!LocalTvMode.current) TvSearchField(query"))
+        assertTrue("频道筛选搜索框只保留顶部公共搜索框", !live.contains("TvSearchField("))
+        assertTrue("频道筛选输入由顶部栏传入", live.contains("query: String"))
     }
 
     @Test

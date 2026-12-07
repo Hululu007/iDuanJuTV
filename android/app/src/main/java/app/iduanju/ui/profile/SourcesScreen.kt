@@ -35,7 +35,6 @@ fun SourcesScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     val adult = ia.cms.adultUnlocked
     val isTv = LocalTvMode.current
-    val backFocus = remember { FocusRequester() }
     val pluginFocus = remember { FocusRequester() }
     val filterFocus = remember { FocusRequester() }
     val adultFocus = remember { FocusRequester() }
@@ -45,14 +44,12 @@ fun SourcesScreen(onBack: () -> Unit) {
 
     SettingsPage(
         "片源管理", onBack,
-        tvBackFocus = if (isTv) backFocus else null,
-        tvBackUp = if (isTv) cacheFocus else null,
-        tvBackDown = if (isTv) pluginFocus else null,
+        tvInitialFocus = if (isTv) pluginFocus else null,
     ) {
         Group("插件与采集站") {
             LinkRow("插件管理", ProfileIcons.plugin, sub = "导入 .idjplugin 插件、订阅、苹果 CMS 采集站；成人插件在这里解锁后才显示",
                 focusRequester = if (isTv) pluginFocus else null,
-                focusUp = if (isTv) backFocus else null, focusDown = if (isTv) filterFocus else null) { go("plugins") }
+                focusDown = if (isTv) filterFocus else null) { go("plugins") }
         }
         if (isTv) {
             RowDivider()
@@ -83,7 +80,7 @@ fun SourcesScreen(onBack: () -> Unit) {
                 GlassSlider(cacheMB.toFloat(), { cacheMB = (it / 100f).roundToInt() * 100 },
                     modifier = if (isTv) Modifier.focusRequester(cacheFocus) else Modifier,
                     focusUp = prefetchFocus.takeIf { isTv },
-                    focusDown = backFocus.takeIf { isTv },
+                    focusDown = null,
                     valueRange = 100f..2000f, steps = 18,
                     onValueChangeFinished = { ia.settings.playbackCacheMB = cacheMB }, label = "播放缓存上限", valueText = { "${it.roundToInt()} MB" })
             }

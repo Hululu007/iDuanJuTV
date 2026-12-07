@@ -146,6 +146,8 @@ private fun StateBlock(title: String, note: String?, icon: ImageVector, actionTe
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassPullToRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier, topInset: Dp = 0.dp, content: @Composable BoxScope.() -> Unit) {
+    // TV 直播不需要下拉刷新手势；TV 下直接透传内容，保持遥控焦点链不受 PullToRefreshBox 影响。
+    if (LocalTvMode.current) return Box(modifier) { content() }
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,

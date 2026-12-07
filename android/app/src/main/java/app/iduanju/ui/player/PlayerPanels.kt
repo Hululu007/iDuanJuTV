@@ -77,7 +77,7 @@ private val LocalPanelFirstFocus = staticCompositionLocalOf { FocusRequester() }
  */
 @Composable
 internal fun BoxScope.PanelHost(
-    session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, nextDrama: NextDramaController, dims: PlayerDimens, inPip: Boolean, backdrop: Backdrop?,
+    session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, nextDrama: NextDramaController, dims: PlayerDimens, backdrop: Backdrop?,
     onSwitchSeries: (String) -> Unit, onCopyTitle: () -> Unit,
 ) {
     val open = ui.panel
@@ -98,12 +98,13 @@ internal fun BoxScope.PanelHost(
     val danmaku = shown == PlayerPanel.Danmaku
     val centered = dims.tablet && !danmaku
     val side = danmaku && dims.landscape
-    if (!inPip && open != null) Box(Modifier.fillMaxSize()
+    if (open != null) Box(Modifier.fillMaxSize()
         .background(if (dims.tablet && open != PlayerPanel.Danmaku) Color.Black.copy(0.30f) else Color.Transparent)
         .pointerInput(Unit) { detectTapGestures { ui.panel = null } })
-    CompositionLocalProvider(LocalPanelFirstFocus provides panelFirstFocus) {
+    val channelsFirstFocus = remember { FocusRequester() }
+    CompositionLocalProvider(LocalPanelFirstFocus provides panelFirstFocus, LocalChannelsFirstFocus provides channelsFirstFocus) {
     AnimatedVisibility(
-        !inPip && open != null,
+        open != null,
         when {
             centered -> Modifier.align(Alignment.Center).navigationBarsPadding().padding(24.dp)
             side -> Modifier.align(Alignment.CenterEnd).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp)
@@ -137,7 +138,7 @@ internal fun BoxScope.PanelHost(
                 PlayerPanel.Tracks -> TracksPanel(session)
                 PlayerPanel.More -> MorePanel(session, ui, enhance, nextDrama, onCopyTitle)
                 PlayerPanel.Danmaku -> DanmakuSettingsSheet(pc = IdjDarkColors, onDismiss = { ui.panel = null }, onReset = { session.hint = "弹幕设置已重置" })
-                PlayerPanel.Channels -> ChannelList(session, Modifier.fillMaxWidth().weight(1f, fill = false)) { session.select(it) }
+                PlayerPanel.Channels -> ChannelList(session, Modifier.fillMaxWidth().weight(1f, fill = false)) { session.select(it); ui.panel = null }
                 PlayerPanel.Guide -> GuidePanel(session, Modifier.fillMaxWidth().weight(1f, fill = false)) { ui.panel = null }
                 PlayerPanel.Fill -> FillPanel(session, ui) { ui.panel = null }
                 null -> Unit

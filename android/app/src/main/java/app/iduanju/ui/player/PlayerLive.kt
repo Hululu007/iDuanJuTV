@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -51,9 +52,12 @@ import app.iduanju.core.tvbox.Programme
 import app.iduanju.ui.components.GlassSearchField
 import app.iduanju.ui.components.GlassSpinner
 import app.iduanju.ui.components.Motion
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.OptionChip
 import app.iduanju.ui.components.PlainIconButton
 import app.iduanju.ui.components.glassSurface
+import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvLongPressOkFavorite
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjDarkColors
 import com.kyant.backdrop.Backdrop
@@ -298,7 +302,11 @@ internal fun ChannelList(session: PlayerSession, modifier: Modifier, onPick: (In
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = state, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(shown, key = { it }, contentType = { 0 }) { i ->
                 val ep = channels[i]
-                ChannelRow(ep, i + 1, i == session.epIndex, ep.title in favourites, onStar = { tv.toggleFavorite(ep.title) }) { onPick(i) }
+                ChannelRow(
+                    ep, i + 1, i == session.epIndex, ep.title in favourites,
+                    first = i == session.epIndex,
+                    onStar = { tv.toggleFavorite(ep.title) },
+                ) { onPick(i) }
             }
         }
     }
@@ -308,13 +316,25 @@ internal fun ChannelList(session: PlayerSession, modifier: Modifier, onPick: (In
 private const val ALL = "\u0000全部"
 private const val FAV = "\u0000收藏"
 
+/** TV：频道面板打开时，首焦点落在当前频道行；手机端不参与焦点请求。 */
+internal val LocalChannelsFirstFocus = androidx.compose.runtime.staticCompositionLocalOf<FocusRequester> { FocusRequester() }
+
 @Composable
-private fun ChannelRow(ep: HGEpisode, number: Int, current: Boolean, starred: Boolean, onStar: () -> Unit, onClick: () -> Unit) {
+private fun ChannelRow(ep: HGEpisode, number: Int, current: Boolean, starred: Boolean, first: Boolean = false, onStar: () -> Unit, onClick: () -> Unit) {
     val pc = IdjDarkColors
     val meta = remember(ep.media) { ChannelMeta.of(ep) }
     val ctx = LocalContext.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (current) pc.accentSoft else Color.Transparent)
-        .pressClick(0.98f, label = ep.title.ifBlank { "频道 $number" }, onClick = onClick).semantics { selected = current }.padding(start = 10.dp),
+    val isTv = LocalTvMode.current
+    val rowModifier = if (isTv) {
+        // 播放器频道抽屉：与直播频道列表同一套 TV 动作——短按播放、长按收藏。
+        (if (first) Modifier.focusRequester(LocalChannelsFirstFocus.current) else Modifier)
+            .fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (current) pc.accentSoft else Color.Transparent)
+            .tvFocusHighlight(radius = 12.dp).tvLongPressOkFavorite(onClick, onStar)
+    } else {
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (current) pc.accentSoft else Color.Transparent)
+            .pressClick(0.98f, label = ep.title.ifBlank { "频道 $number" }, onClick = onClick)
+    }
+    Row(rowModifier.semantics { selected = current }.padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("%02d".format(number), color = if (current) pc.accent else Color.White.copy(0.45f), fontSize = 11.sp, modifier = Modifier.widthIn(min = 26.dp))
         Box(Modifier.size(34.dp, 24.dp), contentAlignment = Alignment.Center) {
@@ -326,6 +346,6 @@ private fun ChannelRow(ep: HGEpisode, number: Int, current: Boolean, starred: Bo
         Text(ep.title.ifBlank { "频道 $number" }, color = if (current) pc.accent else Color.White.copy(0.9f), fontSize = 14.sp, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (meta.sources > 1) Text("${meta.sources} 条线路", color = Color.White.copy(0.45f), fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
-        PlainIconButton(if (starred) Icons.Filled.Star else Icons.Filled.StarBorder, if (starred) "取消收藏" else "收藏", tint = if (starred) pc.accentWarm else Color.White.copy(0.4f), iconSize = 18.dp, onClick = onStar)
+        if (!isTv) PlainIconButton(if (starred) Icons.Filled.Star else Icons.Filled.StarBorder, if (starred) "取消收藏" else "收藏", tint = if (starred) pc.accentWarm else Color.White.copy(0.4f), iconSize = 18.dp, onClick = onStar)
     }
 }

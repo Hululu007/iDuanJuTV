@@ -8,11 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +23,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,6 +122,13 @@ private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRe
     BackHandler(enabled = canRetry, onBack = onRetry)
     Box(Modifier.fillMaxSize().background(Color(0xFF111317)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            // 与系统启动窗口同一张图，进程内首帧接上时不会出现「品牌图 → 纯文字」的跳变。
+            Image(
+                // 必须是位图：@mipmap/ic_launcher 在 API 26+ 是 <adaptive-icon> XML，
+                // Compose 的 painterResource 只支持位图与 <vector>，加载它会在启动页抛异常。
+                painterResource(R.drawable.launch_logo), null,
+                Modifier.size(96.dp), contentScale = ContentScale.Fit,
+            )
             Text("i短剧", color = Color.White, fontSize = 28.sp)
             Text(
                 when (state) {

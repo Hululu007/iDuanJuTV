@@ -336,9 +336,31 @@ class TVBoxHubModel : ViewModel() {
         viewModelScope.launch {
             message = try {
                 val text = engine.action(item.uid, item.action)
-                app.iduanju.core.tvbox.LenientJson.objectOrNull(text)?.let { o -> listOf("msg", "toast", "message").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotEmpty() && it != "null" } } } ?: if (text.isBlank() || text.startsWith("{")) "已执行" else text.take(200)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText(e) } finally { busy = false }
+                val login = loginPage(text)
+                if (login != null) {
+                    // 网盘类操作返回的是登录/扫码页链接：用可见网页窗口完成扫码，Cookie 由 WebView 落盘，
+                    // 下次直接复用，不再重复扫码。
+                    app.iduanju.ui.components.SiteVerifyHost.show("网盘登录", login, autoOnNetdiskLogin = NetdiskAuth.isNetdisk(login)) { NetdiskAuth.flush() }
+                    "已打开登录页，扫码完成后返回即可"
+                } else {
+                    app.iduanju.core.tvbox.LenientJson.objectOrNull(text)?.let { o -> listOf("msg", "toast", "message").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotEmpty() && it != "null" } } } ?: if (text.isBlank() || text.startsWith("{")) "已执行" else text.take(200)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) { errorText(e) } finally { busy = false }
         }
+    }
+
+    /** 站点操作返回的登录页地址：纯文本 URL 或 JSON 里的 url / loginUrl / qr / qrUrl。 */
+    private fun loginPage(text: String): String? {
+        val raw = app.iduanju.core.tvbox.LenientJson.objectOrNull(text)
+        val candidate = (raw?.let { o -> listOf("url", "loginUrl", "qr", "qrUrl", "config").firstNotNullOfOrNull { k -> o.optString(k).takeIf(::httpUrl) } })
+            ?: text.trim().takeIf(::httpUrl)
+            ?: return null
+        return candidate
+    }
+
+    private fun httpUrl(s: String): Boolean {
+        val t = s.trim()
+        return (t.startsWith("http://") || t.startsWith("https://")) && t.length <= 2048 && !t.contains(' ')
     }
 
     fun ref(uid: String): SiteRef? = engine.site(uid)

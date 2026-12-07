@@ -155,7 +155,7 @@ object EpisodeCache {
         val live = TVBoxId.isLive(ep.vid)
         if (force || live) resolved.remove(k) else peekResolved(ep)?.let { return@synchronized CompletableDeferred(it) }
         resolving[k]?.task?.takeIf { it.isActive } ?: scope.async(start = CoroutineStart.LAZY) {
-            val r = if (TVBoxId.isTVBox(ep.vid)) runInterruptible { app.iduanju.data.Catalog.resolve(ep) } else app.iduanju.data.Catalog.resolve(ep)
+            val r = app.iduanju.data.Catalog.resolveAsync(ep)
             r.also { if (it.streams.isNotEmpty() && !live) resolved[k] = Stamped(it) }
         }.also { task ->
             val entry = Resolving(ep.vid, task)

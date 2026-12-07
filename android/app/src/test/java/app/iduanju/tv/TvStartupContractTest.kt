@@ -12,11 +12,12 @@ class TvStartupContractTest {
     private val mainActivity = TvRepo.read("android/app/src/main/java/app/iduanju/MainActivity.kt")
     private val themes = TvRepo.read("android/app/src/main/res/values/themes.xml")
 
-    /** tg/manga/huangguo 必须是懒加载（TV 首帧不再同步构造）。 */
+    /** 手机/平板残留的 tg/manga 已删除；TV 只保留黄果懒加载。 */
     @Test
     fun heavyStoresAreLazy() {
-        assertTrue(idjApp.contains("val tg: app.iduanju.tg.TGStore by lazy"))
-        assertTrue(idjApp.contains("val manga: app.iduanju.manga.MangaStore by lazy"))
+        assertTrue(idjApp.contains("val huangguo: app.iduanju.core.huangguo.HuangguoClient by lazy"))
+        assertTrue("TG / 漫画 UI 已清理", !java.io.File("android/app/src/main/java/app/iduanju/tg").exists())
+        assertTrue("TG / 漫画 UI 已清理", !java.io.File("android/app/src/main/java/app/iduanju/manga").exists())
         assertTrue(idjApp.contains("val huangguo: app.iduanju.core.huangguo.HuangguoClient by lazy"))
     }
 
@@ -26,7 +27,7 @@ class TvStartupContractTest {
         val body = TvRepo.methodBody(idjApp, "override fun onCreate()")
         assertTrue("TV 必须进入后台初始化", body.contains("startTvInitialization()"))
         assertTrue("手机/平板仍同步构造插件仓库", body.contains("plugins = app.iduanju.plugin.PluginStore(this)"))
-        assertTrue("手机/平板仍同步构造 TG/漫画/黄果", body.contains("listOf(tg, manga, huangguo)"))
+        assertTrue("手机/平板分支已同步构造黄果", body.contains("huangguo"))
         val init = TvRepo.methodBody(idjApp, "private fun startTvInitialization()")
         assertTrue("TV 使用独立线程", init.contains("Thread({"))
         assertTrue("TV 初始化线程命名", init.contains("idj-tv-init"))
@@ -65,7 +66,12 @@ class TvStartupContractTest {
         assertTrue(themes.contains("""<item name="android:windowBackground">#111317</item>"""))
         val drawable = TvRepo.read("android/app/src/main/res/drawable/tv_start.xml")
         assertTrue("底图要与主题同色", drawable.contains("#111317"))
-        assertTrue("底图要带应用图标", drawable.contains("@mipmap/ic_launcher"))
+        assertTrue("底图要带应用图标", drawable.contains("@drawable/launch_logo"))
+        // @mipmap/ic_launcher 在 API 26+ 是 adaptive-icon XML：layer-list/Compose 加载会崩，
+        // 启动页必须引用位图 launch_logo。
+        assertTrue("启动页图标必须是位图", !drawable.contains("android:drawable=\"@mipmap/ic_launcher\""))
+        assertTrue("载入页图标必须是位图", !mainActivity.contains("painterResource(R.mipmap.ic_launcher)"))
+        assertTrue(mainActivity.contains("painterResource(R.drawable.launch_logo)"))
     }
     @Test
     fun pythonTvBoxRuntimeCanBeBuiltAsTvDependencySet() {
@@ -78,6 +84,14 @@ class TvStartupContractTest {
         assertTrue(pythonRuntime.contains("const val INCLUDED = true"))
         assertTrue(fallback.contains("const val INCLUDED = false"))
         assertTrue(gradle.contains("com.chaquo.python"))
+        // Python 站点常用依赖必须进入 Chaquopy pip 清单，WebHTV 式声明依赖才可直接运行。
+        for (pip in listOf("ujson", "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1", "lxml_html_clean")) {
+            assertTrue("Python pip 依赖缺失：$pip", gradle.contains(pip))
+        }
+        val spiderPy = TvRepo.read("shared/tvbox/py/base/spider.py")
+        val runnerPy = TvRepo.read("shared/tvbox/py/idj_runner.py")
+        assertTrue("Spider 需支持依赖缓存与 URL/相对名加载", spiderPy.contains("_DEP_CACHE") && spiderPy.contains("__spider_url__"))
+        assertTrue("Runner 需在 init 前加载 getDependence()", runnerPy.contains("getDependence"))
     }
 
 }

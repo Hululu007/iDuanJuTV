@@ -120,7 +120,7 @@ class TvPluginRemoteContractTest {
     fun subscriptionActions_areSeparateSingleClickTargets() {
         val source = plugins
         assertTrue("删除订阅按钮可聚焦", source.contains("Modifier.focusRequester(deleteFocus)"))
-        assertTrue("删除按钮的方向规则由组件参数承载", source.contains("focusUp = tvBack.takeIf"))
+        assertTrue("删除按钮方向交给默认空间搜索", source.contains("focusUp = null"))
         assertTrue("全部安装动作可聚焦", source.contains("Modifier.focusRequester(allFocus)"))
         assertTrue("安装条目使用焦点请求器", source.contains("focusRequester = if (isTv && action != null) focus else null"))
         val entry = TvRepo.methodBody(source, "private fun EntryRow(")
@@ -140,21 +140,22 @@ class TvPluginRemoteContractTest {
     @Test
     fun sourcesPage_explicitTvFocusChainCoversSectionsAndSlider() {
         val sources = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/SourcesScreen.kt")
-        assertTrue(sources.contains("tvBackDown = if (isTv) pluginFocus else null"))
+        assertTrue("TV 片源管理首焦点落在插件管理行", sources.contains("tvInitialFocus = if (isTv) pluginFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) adultFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) adFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) prefetchFocus else null"))
         assertTrue(sources.contains("focusDown = if (isTv) cacheFocus else null"))
         // 滑块的方向规则由 GlassSlider 的 focusUp/focusDown 参数承载，不再写在控件外。
         assertTrue(sources.contains("Modifier.focusRequester(cacheFocus)"))
-        assertTrue(sources.contains("focusDown = backFocus.takeIf { isTv }"))
+        assertTrue("滑块向下不再指向被 TV 隐藏的返回键", sources.contains("focusDown = null"))
         assertTrue(sources.contains("LocalTvMode.current"))
     }
 
     @Test
     fun backButton_passesModifierForFocusRequester() {
         assertTrue("BackButton 需要透传 modifier", design.contains("fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: () -> Unit)"))
-        assertTrue("BackButton 应把 modifier 交给 RoundIconButton", design.contains("RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, \"返回\", tone, modifier = modifier)"))
+        assertTrue("TV 版 BackButton 必须整体隐藏", design.contains("if (LocalTvMode.current) return"))
+        assertTrue("手机端 BackButton 仍使用返回三角", design.contains("RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, \"返回\", tone, modifier = modifier)"))
         // modifier 必须在 pressClick 之前，focusRequester 才能挂到焦点目标。
         val body = TvRepo.methodBody(design, "fun RoundIconButton(")
         val m = body.indexOf("modifier.size(size)")

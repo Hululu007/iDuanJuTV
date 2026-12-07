@@ -41,7 +41,7 @@ class TvSubscriptionContractTest {
     @Test
     fun tvHomeDoesNotUseFlickerPronePager() {
         assertTrue("TV 分支单独渲染当前页", home.contains("if (isTvMode) {"))
-        assertTrue("TV 下不再组合 HorizontalPager", home.contains("} else HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection)"))
+        assertTrue("手机/平板 Feed 分页保留", home.contains("} else HorizontalPager(pager, Modifier.fillMaxSize()"))
     }
 
     @Test

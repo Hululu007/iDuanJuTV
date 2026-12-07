@@ -1,31 +1,17 @@
 package app.iduanju.ui.player
 
 import android.app.Activity
-import android.app.PendingIntent
-import android.app.PictureInPictureParams
-import android.app.RemoteAction
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.graphics.drawable.Icon
-import android.util.Rational
-import android.view.OrientationEventListener
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.iduanju.PipHost
-import app.iduanju.ui.components.LocalTvMode
 
 /** FLAG_KEEP_SCREEN_ON on the hosting window while video plays; cleared on pause, end, error and leaving the player. */
 internal fun keepScreenOn(activity: Activity?, on: Boolean) {
@@ -35,26 +21,9 @@ internal fun keepScreenOn(activity: Activity?, on: Boolean) {
     android.util.Log.i("IDJ", "keepScreenOn=$on")
 }
 
-/** Returns true when system auto-rotation (`ACCELEROMETER_ROTATION == 1`) is enabled. */
-private fun isAutoRotateEnabled(ctx: Context): Boolean =
-    runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1 }.getOrDefault(false)
-
-private fun requestOrientation(activity: Activity?, locked: Boolean, manual: Boolean?) {
-    // TV 没有加速度计：保持 SCREEN_ORIENTATION_USER（系统固定横屏）即可，请求别的方向在电视上无效。
-    if (activity?.resources?.configuration?.uiMode?.and(android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) return
-    // 手机 / 平板的自动旋转监听只服务于触摸设备；TV 不创建。
-    activity?.requestedOrientation = when {
-        locked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        manual == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        manual == false -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        else -> ActivityInfo.SCREEN_ORIENTATION_USER
-    }
-}
-
-internal fun setLandscape(activity: Activity?, ui: PlayerUi, on: Boolean) {
-    ui.manualLandscape = on
-    requestOrientation(activity, ui.locked, on)
-}
+/** System brightness in 0..1, defaulting to 0.5 when unavailable. */
+private fun systemBrightness(ctx: Context): Float =
+    runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f }.getOrDefault(0.5f)
 
 /** The player the window belongs to: while one screen fades into the next, both are there for a moment. */
 private var windowOwner: Any? = null
@@ -62,27 +31,9 @@ private var windowOwner: Any? = null
 /** Orientation lock / release, immersive bars, keep-screen-on, colour mode and backlight; everything is restored on leave. */
 @Composable
 internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, activity: Activity?, ctx: Context, landscape: Boolean) {
-    LaunchedEffect(ui.locked, ui.manualLandscape, activity) { requestOrientation(activity, ui.locked, ui.manualLandscape) }
-    // TV：不注册 OrientationEventListener，也不启用任何方向传感器；只有触摸设备才需要“转回去跟随系统”。
-    val isTv = LocalTvMode.current
     DisposableEffect(activity) {
         val me = Any().also { windowOwner = it }
-        val listener = if (isTv) null else object : OrientationEventListener(ctx) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (orientation == ORIENTATION_UNKNOWN || ui.locked) return
-                val target = ui.manualLandscape ?: return
-                val portrait = orientation <= 30 || orientation >= 330
-                val sideways = orientation in 60..120 || orientation in 240..300
-                // Back to the sensor once the device is held the way the user asked for.
-                if (((target && sideways) || (!target && portrait)) && isAutoRotateEnabled(ctx)) {
-                    ui.manualLandscape = null
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
-                }
-            }
-        }
-        if (listener != null && listener.canDetectOrientation()) listener.enable()
         onDispose {
-            listener?.disable()
             if (windowOwner !== me) return@onDispose
             windowOwner = null
             keepScreenOn(activity, false)
@@ -93,12 +44,6 @@ internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: 
                 WindowCompat.getInsetsController(w, w.decorView).show(WindowInsetsCompat.Type.systemBars())
             }
         }
-    }
-    // TV 返回键：面板 → 直播频道抽屉 → 控制栏 → 退出播放；与 WebHTV 一致，不用手机式“先隐藏控制栏”的单步处理。
-    if (!isTv) {
-        BackHandler(enabled = !ui.locked && landscape && ui.manualLandscape == true) { setLandscape(activity, ui, false) }
-        BackHandler(enabled = ui.panel != null) { ui.panel = null }
-        BackHandler(enabled = ui.channelDrawer) { ui.channelDrawer = false }
     }
     val hideBars = landscape || (!ui.showChrome && ui.panel == null)
     LaunchedEffect(hideBars) {
@@ -131,68 +76,6 @@ internal fun PlayerWindowEffects(session: PlayerSession, ui: PlayerUi, enhance: 
         onDispose { tv.removeOnLayoutChangeListener(l) }
     }
     DisposableEffect(enhance) { onDispose { clearWindowAndFallback(enhance.effect) } }
-}
-
-// ── picture in picture ──────────────────────────────────────────────────────────────────────────────────
-
-private const val ACTION_PIP_PLAY_PAUSE = "app.iduanju.action.PIP_PLAY_PAUSE"
-private const val ACTION_PIP_NEXT = "app.iduanju.action.PIP_NEXT"
-
-internal class PlayerPip(private val ctx: Context, private val activity: Activity?, private val session: PlayerSession, private val ui: PlayerUi) {
-
-    fun enter() {
-        // 电视端跳过：PlayerScreen 已不创建本类，这里再兜底一次。
-        if (app.iduanju.ui.components.isTelevision(ctx)) return
-        val act = activity ?: return
-        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) { session.hint = "当前设备不支持画中画"; return }
-        ui.panel = null
-        ui.channelDrawer = false
-        ui.showChrome = false
-        runCatching { act.enterPictureInPictureMode(params()) }.onFailure { session.hint = "无法开启画中画" }
-    }
-
-    private fun params(): PictureInPictureParams {
-        val vs = session.player.videoSize
-        val portrait = isPortraitMedia(session)
-        val w = if (vs.width > 0 && vs.height > 0) vs.width else if (portrait) 9 else 16
-        val h = if (vs.width > 0 && vs.height > 0) vs.height else if (portrait) 16 else 9
-        // Android PiP requires an aspect ratio within [1/2.39, 2.39]
-        val ratio = w.toFloat() / h.toFloat()
-        val safe = when { ratio < 0.45f -> Rational(9, 19); ratio > 2.30f -> Rational(23, 10); else -> Rational(w, h) }
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        fun action(code: Int, name: String, icon: Int, title: String) = RemoteAction(Icon.createWithResource(ctx, icon), title, title,
-            PendingIntent.getBroadcast(ctx, code, Intent(name).setPackage(ctx.packageName), flags))
-        val playing = session.player.isPlaying
-        val actions = mutableListOf(action(1001, ACTION_PIP_PLAY_PAUSE, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) "暂停" else "播放"))
-        if (session.hasNext) actions.add(action(1002, ACTION_PIP_NEXT, android.R.drawable.ic_media_next, if (session.channelList) "下一个频道" else "下一集"))
-        return PictureInPictureParams.Builder().setAspectRatio(safe).setActions(actions).build()
-    }
-
-    @Composable
-    fun Effects(inPip: Boolean) {
-        DisposableEffect(session, activity) {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    when (intent?.action) {
-                        ACTION_PIP_PLAY_PAUSE -> session.togglePlay()
-                        ACTION_PIP_NEXT -> session.next()
-                    }
-                }
-            }
-            val filter = IntentFilter().apply { addAction(ACTION_PIP_PLAY_PAUSE); addAction(ACTION_PIP_NEXT) }
-            ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            val leave: () -> Unit = { if (session.player.isPlaying) enter() }
-            PipHost.onUserLeaveHint = leave
-            onDispose {
-                // the next player may have taken over already
-                if (PipHost.onUserLeaveHint === leave) PipHost.onUserLeaveHint = null
-                runCatching { ctx.unregisterReceiver(receiver) }
-            }
-        }
-        LaunchedEffect(inPip, session.playing, session.epIndex, session.detail) {
-            if (inPip) runCatching { activity?.setPictureInPictureParams(params()) }
-        }
-    }
 }
 
 internal fun isPortraitMedia(session: PlayerSession): Boolean {

@@ -1,6 +1,8 @@
 package app.iduanju
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executors
@@ -49,12 +51,6 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
     val webdav: app.iduanju.data.WebDAVSync by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.data.WebDAVSync(this)
     }
-    /**
-     * TV 启动优化（硬规定：手机/平板行为不变）：频道(tg)/漫画(manga)/黄果 不是首帧依赖
-     * （TV 已去掉阅读与频道页签），改为懒加载；手机/平板在 onCreate 里按旧顺序强制初始化。
-     */
-    val tg: app.iduanju.tg.TGStore by lazy { app.iduanju.tg.TGStore(this) }
-    val manga: app.iduanju.manga.MangaStore by lazy { app.iduanju.manga.MangaStore(this) }
     val huangguo: app.iduanju.core.huangguo.HuangguoClient by lazy {
         app.iduanju.core.huangguo.HuangguoClient(filesDir, app.iduanju.huangguo.PrefsMap(this), app.iduanju.huangguo.WebViewCookieJar)
     }
@@ -121,7 +117,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             tvbox
             plugins = app.iduanju.plugin.PluginStore(this)
             plugins.scheduleAutoUpdateOnStart()
-            listOf(tg, manga, huangguo)
+            huangguo
             app.iduanju.core.hls.HLSAdFilter.enabled = settings.adStripEnabled
             // Preserve phone/tablet eager startup behavior for these services.
             hongguo; hgWebAccount; updater
@@ -213,7 +209,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             mainHandler.post {
                 synchronized(initLock) { if (generation != initGeneration) return@post }
                 if (tvStartupState == TvStartupState.Loading) {
-                    tvStartupMessage = "加载超过 3 秒"
+                    tvStartupMessage = "加载超过 8 秒"
                     tvStartupState = TvStartupState.Timeout
                 }
             }

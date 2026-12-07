@@ -442,8 +442,11 @@ fun RoundIconButton(icon: ImageVector, label: String, tone: Tone = Tone.Glass, s
 }
 
 @Composable
-fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: () -> Unit) =
+fun BackButton(tone: Tone = Tone.Glass, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // TV 版硬规定：所有页面不显示手机风格的返回三角；遥控 BACK 键统一兜底返回。
+    if (LocalTvMode.current) return
     RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBackIos, "返回", tone, modifier = modifier) { onClick() }
+}
 
 /** `.capbtn`: 36 dp capsule. */
 @Composable

@@ -61,6 +61,16 @@ def load(key, source, ext='', site_key='', url=''):
         except AttributeError:
             pass
         _spiders[key] = spider
+        # WebHTV 式依赖声明：站点可选声明 getDependence()，加载脚本后在 init 前逐项 loadModule。
+        try:
+            deps = getattr(spider, 'getDependence', None)
+            if callable(deps):
+                for dep in (deps() or []):
+                    if isinstance(dep, str) and dep.strip():
+                        spider.loadModule(dep.strip())
+        except BaseException as error:
+            unload(key)
+            _fail(error)
         init = getattr(spider, 'init', None)
         if init is not None:
             init(ext)

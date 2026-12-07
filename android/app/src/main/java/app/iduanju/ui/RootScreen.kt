@@ -233,10 +233,8 @@ fun RootScreen(initialRoute: String? = null) {
             }
         }
 
-        // "home/<source>" (我的 → Telegram 频道 / 漫画) switches to the 首页 tab and shows that source page.
         val navigate: (String) -> Unit = { r ->
             if (r.startsWith("home/")) {
-                app.iduanju.ui.home.HomeJump.label = mapOf("channels" to "频道", "manga" to "漫画")[r.removePrefix("home/")]
                 tab = 0
                 goHome()
             } else nav.navigate(r)
@@ -272,7 +270,6 @@ fun RootScreen(initialRoute: String? = null) {
                             HomeScreen(
                                 onOpenDetail = { nav.navigate(Routes.detail(it)) },
                                 onSearch = { nav.navigate("search") },
-                                onPlay = { nav.navigate(Routes.player(it, 0)) },
                             )
                         }
                         composable("tvbox") {
@@ -302,7 +299,6 @@ fun RootScreen(initialRoute: String? = null) {
                         composable("content-filter") { if (LocalTvMode.current) app.iduanju.ui.profile.ContentFilterScreen(onBack = { nav.popBackStack() }) else nav.popBackStack() }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
                         composable("webdav") { app.iduanju.ui.profile.WebDAVSyncScreen(onBack = { nav.popBackStack() }) }
-                        composable("channels") { app.iduanju.tg.ChannelFeedPage(onPlay = { nav.navigate(Routes.player(it, 0)) }) }
                         composable("actorRank") { app.iduanju.ui.profile.ActorRankScreen(onBack = { nav.popBackStack() }) }
                         composable("actor/{id}?name={name}&avatar={avatar}&role={role}&intro={intro}",
                             arguments = listOf("name", "avatar", "role", "intro").map { navArgument(it) { defaultValue = "" } }) { entry ->
@@ -329,10 +325,6 @@ fun RootScreen(initialRoute: String? = null) {
                                 onOpenSeries = { nav.navigate(Routes.detail(it)) },
                             )
                         }
-                        composable("manga/{id}") { e -> app.iduanju.manga.MangaDetailScreen(e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() },
-                                onRead = { id, i, p -> nav.navigate("mangaRead/" + android.net.Uri.encode(id) + "/$i/$p") }) }
-                        composable("mangaRead/{id}/{i}/{p}", arguments = listOf(navArgument("i") { type = NavType.IntType }, navArgument("p") { type = NavType.IntType })) { e ->
-                            app.iduanju.manga.MangaReaderScreen(e.arguments!!.getString("id")!!, e.arguments!!.getInt("i"), e.arguments!!.getInt("p"), onBack = { nav.popBackStack() }) }
                         composable(
                             "player/{sid}/{ep}",
                             arguments = listOf(

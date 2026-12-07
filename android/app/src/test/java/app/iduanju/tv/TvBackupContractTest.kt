@@ -81,7 +81,7 @@ class TvBackupContractTest {
         assertTrue(webdavScreen.contains("\"WebDAV "))
         assertTrue(webdavScreen.contains("prefill = qrPrefill"))
         assertTrue(webdavScreen.contains("qr = null"))
-        assertTrue("返回键与服务器配置不能共用请求器", webdavScreen.contains("tvBackFocus = backFocus") && webdavScreen.contains("tvBackDown = serverFocus"))
+        assertTrue("TV WebDAV 首焦点必须落在服务器配置入口", webdavScreen.contains("tvInitialFocus = if (remoteWebDav) serverFocus else null"))
         assertTrue("部分盒子按 DPAD 导航局部识别", webdavScreen.contains("configuration.navigation == Configuration.NAVIGATION_DPAD"))
         assertTrue("扫码窗口关闭后恢复服务器配置焦点", webdavScreen.contains("LaunchedEffect(remoteWebDav, qr)"))
         assertTrue("未配置时底部焦点不得指向未组合的 pullFocus", webdavScreen.contains("down = if (sync.isConfigured) clearFocus else testFocus"))

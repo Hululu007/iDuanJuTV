@@ -137,6 +137,8 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 返回 `{"v": value}` 或 `{"e": "message"}`；二进制走 Base64；调用阻塞在站点自己的线程。
 完整方法表（`http`、`html.*`、`pdfh/pdfa/pd/pdfl`、`hash`、`cipher`、`rsa`、`gbk`、`inflate`、`json5`、`s2t/t2s`、`proxyUrl`、`local.*`）
 见 **`shared/tvbox/HOST_ABI.md`**，改 ABI 必须同步 Kotlin 实现、JS bootstrap、Python 桥接与测试。
+- Python 站点可声明 `getDependence()`；Runner 会在 `init` 前调用 `loadModule(name)`，相对名解析为站点脚本旁的 `<name>.py` 并按 URL 缓存。
+Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 
 ### 4.4 app 侧运行时
 
@@ -318,8 +320,8 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 
 - TV 模式使用 `ui/player/PlayerTv.kt` 的 WebHTV 式底部控制区；手机 / 平板继续使用 `PlayerChrome.kt` 原布局。
 - 菜单是单一横向遥控焦点域，操作条位于进度条上方并可水平滚动；`MENU` 或控制栏隐藏时按 OK 会显示菜单并将焦点请求到第一个可用操作项。
-- 点播操作顺序以 WebHTV 为基准：下一集、上一集、选集、重置、线路、播放器、播放参数、倍速、画面、音轨字幕、弹幕、跳过片头；按当前内容能力动态隐藏不适用项。
-- 直播操作顺序以 WebHTV 为基准：配置、直播源、节目单、播放器、播放参数、倍速、线路、画面、音轨字幕、换源。
+- 点播操作顺序以 WebHTV 为基准：播放/暂停、下一集、上一集、选集、线路、倍速、画面、音轨字幕、播放器、重置、定时、弹幕、跳过片头；按当前内容能力动态隐藏不适用项。「下一集 / 上一集 / 重置」是立即动作，不绑定面板高亮。
+- 直播操作顺序以 WebHTV 为基准：播放/暂停、线路、画面、音轨字幕、节目单、直播源、换源；「换源」是立即动作，不绑定线路面板高亮，避免与「线路」同时高亮。
 - 项目没有独立运行时能力的 WebHTV 项（如解码器切换、反转、跨类、循环）不得绑定到画面缩放等无关动作；未实现前不显示。
 - TV 不组合手机式右侧竖排菜单，避免产生第二个播放焦点域；锁屏仍保留专用解锁焦点。
 - TV 点播不渲染 `CenterTransport`：中央手机式「后退 10 秒 / 播放 / 前进 10 秒」圆钮组只在直播（`if (session.live)`）组合；点播快进快退走遥控左右键与底部菜单，避免电视上出现手机式悬浮按钮。
@@ -352,3 +354,35 @@ core 抽象层  ──  PluginEngine / Spider / ScriptHost / TVBoxEngine
 - 发布统一走 tag：`v<major>.<minor>.<patch>-android` 推送到 GitHub 触发 `.github/workflows/release-tv-android.yml`。
 - 工作流已改为按 tag 动态推导 `VERSION_NAME` / `VERSION_CODE` / `VERSION_LABEL` / `APK_ASSET`，并与 `android/app/build.gradle.kts` 的 `versionName` 交叉校验；发布说明从 `docs/releases/<tag>.md` 读取，缺失即失败。
 - 版本号只在 `android/app/build.gradle.kts` 的 `versionCode` / `versionName` 一处维护；升版必须同时新增 `docs/releases/<tag>.md`，否则流水线拒绝发布。
+
+### 8.16 网盘扫码登录、启动窗口与图标
+
+#### 8.16.1 网盘扫码（夸克 / 百度 / 115 / 123 / 阿里 / 天翼 / 移动）
+- 新增 `tvbox/NetdiskAuth.kt`：网盘域名识别、`hasSession(url)`（按 BDUSS/STOKEN/PANWEB/UID/KID 等登录 Cookie 名判断）、`store(url, cookies)` + `CookieManager.flush()` 落盘。Cookie 是进程级共享，扫码一次后续启动仍有效。
+- `WebSniffer.sniff()` 在创建隐藏 WebView 之前先判定：命中网盘域名且没有登录态时，走 `SiteVerifyHost` 的**可见**扫码窗口；扫码确认后自动完成（`autoOnNetdiskLogin`，轮询到登录 Cookie 即关闭），把 Cookie 回填并 flush，再用隐藏 WebView 嗅探。用户取消则按匿名继续，不阻断公开分享页。
+- `WebSniffer` 与 `SiteVerifyHost` 的 WebView 创建全部改为 `runCatching` 兜底：盒子没有可用 WebView 时抛可读错误/显示提示，不再让进程退出。
+- `TVBoxHubModel.action()` 对站点返回的 `http(s)` 登录页（纯文本或 JSON 的 url/loginUrl/qr/qrUrl/config）弹同一个可见窗口，并改为 `catch (Throwable)`，任何站点异常都只显示消息。
+- `SiteVerifyHost` 在电视上把初始焦点落在「完成」，只在对话框内部，关闭后回到原页面节点，不改全局焦点链。
+
+#### 8.16.2 启动黑屏
+- 电视系统启动窗口改由主题资源决定：`values-television/themes.xml` 的 `windowBackground=@drawable/tv_start`，`values-television-v31/themes.xml` 再补 `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon`。进程冷启动的首帧之前显示品牌图，不再是 `#111317` 近黑屏。
+- `MainActivity` 的 `window.setBackgroundDrawableResource(tv_start)` 保留，覆盖「只声明 leanback、uiMode 不是 television」的盒子。
+- 载入页补上原版应用图标，与系统启动窗口同图，避免「品牌图 → 纯文字」跳变。
+- **启动页图标必须是位图 `@drawable/launch_logo`**：`@mipmap/ic_launcher` 在 API 26+ 解析为 `<adaptive-icon>` XML，Compose 的 `painterResource` 只支持位图与 `<vector>`，加载它会立刻抛异常（表现为启动后几秒进程退出）；`layer-list` 同理不用 adaptive-icon。
+
+#### 8.16.3 图标
+- 品牌图标保持原版，不再使用外部 D-monogram 源图。
+- 启动窗口 / 载入页使用 `drawable-{xhdpi,xxhdpi}/launch_logo.png`，内容由原版 `mipmap-{xhdpi,xxxhdpi}/ic_launcher.png` 复制生成；自适应图标 XML 不能被 Compose / `layer-list` 直接绘制。
+- 契约测试：`TvNetdiskLoginContractTest`（网盘域名、扫码闸门、WebView 兜底、启动窗口品牌图）。
+
+#### 8.16.4 WebView 生命周期（对齐 WebHomeTV `CustomWebView` / `WebDialog`）
+- 参考实现要点：`WebViewUtil.support()` 先查 `FEATURE_WEBVIEW` 才创建；`CustomWebView` 只用一个实例，`stop(false) → 稍后 destroy`；`onRenderProcessGone` 返回 true 只让本次解析失败；`WebDialog` 是独立 `AlertDialog` + 同一 View。
+- 本项目的落地：`SiteVerifyHost.webViewAvailable(ctx)` 先判断再创建；`show()/requestUserVerificationBlocking()` 用 `AtomicBoolean` 串行，同一时间只有一个网页窗口；组合期 `onDispose` 不直接 destroy，改为主线程下一帧回收；`createPage()` 设置 `LAYER_TYPE_HARDWARE` 与 `RENDERER_PRIORITY_IMPORTANT`；`onRenderProcessGone` 摘掉 client/视图后再完成回调；`WebSniffer` 同样先判断 WebView 可用性，渲染进程回收时先摘视图。
+- 原则：网盘「配置」入口本质是**网页登录页**（抢 Cookie），不是扫码协议；手机 / iPad 版把配置页当网页登录，TV 版沿用同一窗口语义，不要为它单独实现网盘 API。
+
+### 8.17 详情首焦点与 TVBox 海报预取（1.6.57 本地测试批）
+
+- 详情页分组初始化与 `EpisodeSection` 的首焦点目标绑定同一条规则：`focusEpisodeIndex` 仍是「有历史用历史集，否则第一集」，历史集所在分组优先；首焦点集被倒序或非首组排除时，进入页一次性切到目标集所在分组，用户手动选组后不再干预。
+- `EpisodeSection` 新增 `focusGroupSynced` 只同步一次；`EpisodeRows.focusIndex` 继续只接收当前 `shown` 列表内的全局集索引，禁止改成 shown 内下标，否则历史高亮与首焦点会错位。
+- TVBox 海报墙 `PosterCell` 挂 `tvPrefetchDetail(item.sid, delayMs = 600L)`：焦点停留 600ms 才预取详情，比红果源慢一档；LOW / ≤2GB 设备由 `detailPrefetchConcurrency == 0` 继续关闭，避免 TVBox 站点唯一线程被遥控滑动打爆。
+- 该 Modifier 是观察型焦点钩子，不创建焦点节点；预取成功后进详情命中 `Catalog` 缓存。契约测试锚点（`TvDetailFocusQrContractTest` / `TvLayoutContractTest` / `TvP0PerformanceContractTest`）不得改动。

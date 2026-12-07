@@ -18,11 +18,9 @@ class TvPlayerKeyContractTest {
 
     @Test
     fun ordering_keyDownGateBeforeLockedBeforeKeys() {
-        val keyDown = indexOf("if (e.type != KeyEventType.KeyDown) return false")
-        // 锁屏门禁现在是块级处理（菜单键解锁 + 其余让给解锁按钮），仍必须在具体键分发之前。
-        val locked = indexOf("if (ui.locked) {")
+        val keyDown = indexOf("if (e.type != KeyEventType.KeyDown) {")
         val whenStart = indexOf("when (nativeCode)")
-        assertTrue("KeyDown 门禁必须最先", keyDown < locked && locked < whenStart)
+        assertTrue("KeyDown 门禁必须最先", keyDown < whenStart)
     }
 
     @Test
@@ -67,6 +65,18 @@ class TvPlayerKeyContractTest {
     }
 
     @Test
+    fun liveHiddenOk_threeStageFavoriteAndChannels() {
+        val src = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt")
+        assertTrue("直播隐藏控制栏时必须先武装 OK KeyDown", body.contains("if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer && nativeCode in TV_OK_KEYS)"))
+        assertTrue("长按必须使用 Android KeyEvent repeatCount", body.contains("androidEvent.repeatCount > 0"))
+        assertTrue("长按动作必须指向收藏回调", body.contains("ui.tvOkFavorite?.invoke()"))
+        assertTrue("短按必须在 KeyUp 打开频道列表", body.contains("ui.tvOkOpenChannels?.invoke()"))
+        assertTrue("播放器必须绑定直播收藏动作", src.contains("idj.toggleFavorite(session.episode!!.title)"))
+        assertTrue("播放器必须绑定打开频道面板动作", src.contains("ui.panel = PlayerPanel.Channels"))
+        assertTrue("必须保留独立 OK 键位集合", src.contains("private val TV_OK_KEYS = setOf("))
+    }
+
+    @Test
     fun menu_opensFongMiControlBar_forAllPlaybackModes() {
         indexOf("AndroidKeyEvent.KEYCODE_MENU ->")
         val start = body.indexOf("AndroidKeyEvent.KEYCODE_MENU ->")
@@ -85,7 +95,7 @@ class TvPlayerKeyContractTest {
         assertTrue("MENU 脉冲请求控制项焦点", src.contains("menuControlFocus.requestFocus()"))
         assertTrue("MENU 焦点只在 TV 播放栏生效", src.contains("tvMenuFocus = if (isTv) menuControlFocus else null"))
         val stage = TvRepo.methodBody(src, "private fun PlayerStage(")
-        assertTrue("屏幕锁定按钮必须排除 TV", stage.contains("if (!LocalTvMode.current && (dims.wide || ui.locked)"))
+        assertTrue("锁屏残留必须删除", !stage.contains("ui.locked"))
     }
 
     @Test

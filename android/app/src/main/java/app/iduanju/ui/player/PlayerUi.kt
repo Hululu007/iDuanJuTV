@@ -27,22 +27,20 @@ internal class PlayerUi(private val ctx: Context) {
     var showChrome by mutableStateOf(true)
     /** One panel at a time. */
     var panel by mutableStateOf(if (BuildConfig.DEBUG) PlayerPanel.of(UiEvidence.panel) else null)
-    var locked by mutableStateOf(false)
     var danmaku by mutableStateOf(PlayerPrefs.getDanmaku(ctx))
         private set
     var fill by mutableStateOf(PlayerPrefs.getFillMode(ctx, tvMode))
         private set
-    var padDrawerOpen by mutableStateOf(true)
     var showTech by mutableStateOf(false)
     /** Landscape live: the channel drawer on the right edge. */
     var channelDrawer by mutableStateOf(false)
     /** TV 直播菜单键脉冲：呼出控制栏后把焦点收回播放器根节点，方向键随即进入控制条。 */
     var tvMenuPulse by mutableStateOf(0)
-    /** null = follow the sensor, true / false = chosen by hand. */
-    var manualLandscape by mutableStateOf<Boolean?>(null)
-    /** Vertical offset (px) of the video while the centre zone is dragged; read in draw / layout only. */
-    var dragY by mutableFloatStateOf(0f)
-
+    /** TV 直播 OK 三段式状态：短按开频道列表，长按收藏频道；数字遥控器会持续发 KeyDown，必须按 repeatCount 分流。 */
+    var tvOkArmed by mutableStateOf(false)
+    var tvOkLongFired by mutableStateOf(false)
+    var tvOkFavorite: (() -> Unit)? = null
+    var tvOkOpenChannels: (() -> Unit)? = null
     fun toggle(p: PlayerPanel) { panel = if (panel == p) null else p }
     fun applyFill(on: Boolean) { fill = on; PlayerPrefs.setFillMode(ctx, on, tvMode) }
     fun applyDanmaku(on: Boolean) { danmaku = on; PlayerPrefs.setDanmaku(ctx, on) }

@@ -152,7 +152,7 @@ object PlayerNextDrama {
     suspend fun prefetchDetail(seriesId: String): HGSeriesDetail? {
         details[seriesId]?.takeIf { System.currentTimeMillis() - it.second < DETAIL_TTL_MS }?.let { return it.first }
         return withContext(Dispatchers.IO) {
-            try { app.iduanju.data.Catalog.detail(seriesId, web = false) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            try { app.iduanju.data.Catalog.load(seriesId) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         }?.also { details[seriesId] = it to System.currentTimeMillis() }
     }
 

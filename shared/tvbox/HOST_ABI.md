@@ -49,5 +49,8 @@ instance = one thread = one interpreter. Binary values travel as Base64. Everyth
 - A script is executed in a fresh module namespace; the class named `Spider` is instantiated, then
   `init(extend)` and the content methods are called; dict results are JSON-encoded by `shared/tvbox/py/idj_runner.py`:
   `load(key, source, ext) / call(key, method, args_json) / unload(key)`.
+- Optional dependency contract: a spider may declare `getDependence() -> [name]`. Before `init`, the runner calls
+  `loadModule(name)`; this resolves `<name>.py` beside the site script and caches the compiled module by URL.
+  `loadModule(url)` also accepts a direct http(s) dependency address.
 - Android provides real `requests`, `lxml`, `pycryptodome`, `pyquery`, `bs4`. iOS provides API-compatible modules over this
   ABI in `shared/tvbox/py/ios_site` (`requests`, `lxml.etree`, `lxml.html`, `pyquery`, `bs4`, `Crypto`), no third-party binaries.

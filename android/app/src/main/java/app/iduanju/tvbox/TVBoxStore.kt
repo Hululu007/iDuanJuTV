@@ -444,11 +444,19 @@ class TVBoxStore(private val ctx: Context) {
         return runBlocking { engine.detail(v.uid, v.id) }
     }
 
+    /** 非阻塞边界：TVBox 的同步实现只允许在 IO 调度器执行。 */
+    suspend fun detailAsync(sid: String): HGSeriesDetail =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { detail(sid) }
+
     fun resolve(ep: HGEpisode): HGResolvedVideo {
         awaitReady()
         gate(ep.vid)
         return runBlocking { if (TVBoxId.isLive(ep.vid)) engine.resolveLive(ep, unlocked(TVBoxId.liveUid(ep.vid))) else engine.resolve(ep) }
     }
+
+    /** 非阻塞边界：解析播放地址可能运行脚本或网页嗅探，禁止从 UI 线程直接调用。 */
+    suspend fun resolveAsync(ep: HGEpisode): HGResolvedVideo =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { resolve(ep) }
 
     /** Programmes of the channel behind a live episode ([at]: any moment of the wanted day). */
     suspend fun guide(ep: HGEpisode, at: Long = System.currentTimeMillis()): List<Programme> {

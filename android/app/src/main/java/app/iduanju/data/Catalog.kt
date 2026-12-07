@@ -8,7 +8,6 @@ import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.core.plugin.PluginException
 import app.iduanju.core.plugin.PluginVideo
 import app.iduanju.core.util.ProviderException
-import app.iduanju.core.tg.TGVideo
 import app.iduanju.core.tvbox.LiveKey
 import app.iduanju.core.tvbox.TVBoxId
 import app.iduanju.performance.DevicePerformanceProfile
@@ -74,7 +73,7 @@ object Catalog {
     /** A live channel list: no timeline, no progress, never cached. */
     fun isLive(sid: String) = TVBoxId.isLive(sid)
     fun isHongguo(sid: String) = !TVBoxId.isTVBox(sid) && !isCMS(sid) && !PluginVideo.isPlugin(sid) &&
-        !app.iduanju.core.huangguo.HuangguoClient.isHuangguo(sid) && !TGVideo.isTG(sid)
+        !app.iduanju.core.huangguo.HuangguoClient.isHuangguo(sid)
 
     private fun cmsSite(sid: String) = MacCMS.parseSid(sid)?.first?.let { IdjApp.instance.cms.site(it) }
         ?: throw ProviderException.invalid("采集站已删除")
@@ -141,7 +140,6 @@ object Catalog {
                 TVBoxId.isTVBox(sid) -> IdjApp.instance.tvbox.detail(sid).also { if (it.title.isEmpty()) it.title = peekTitle(sid); if (it.cover.isEmpty()) it.cover = peekCover(sid) }
                 isCMS(sid) -> MacCMS.detail(cmsSite(sid), sid)
                 PluginVideo.isPlugin(sid) -> friendly { plugin(sid).detail(sid) }
-                TGVideo.isTG(sid) -> IdjApp.instance.tg.let { TGVideo.detail(it.client, sid, it.channel(sid.removePrefix("tg:").substringBefore(':'))) }
                 else -> throw ProviderException.invalid("请先在「我的 → 插件」导入对应片源插件")
             }
             if (loaded.episodes.isNotEmpty() && !isLive(sid)) detailCache[sid] = loaded to System.currentTimeMillis()
@@ -156,7 +154,7 @@ object Catalog {
      */
     suspend fun load(sid: String): HGSeriesDetail {
         val started = android.os.SystemClock.elapsedRealtime()
-        val out = if (TVBoxId.isTVBox(sid)) runInterruptible(Dispatchers.IO) { detail(sid, web = false) }
+        val out = if (TVBoxId.isTVBox(sid)) IdjApp.instance.tvbox.detailAsync(sid)
         else withContext(Dispatchers.IO) { detail(sid, web = false) }
         android.util.Log.i("IDJ-Perf", "Catalog.load($sid) ${android.os.SystemClock.elapsedRealtime() - started}ms eps=${out.episodes.size}")
         return out
@@ -177,8 +175,16 @@ object Catalog {
         TVBoxId.isTVBox(ep.vid) -> IdjApp.instance.tvbox.resolve(ep)
         isCMS(ep.vid) -> MacCMS.resolve(cmsSite(ep.vid), ep)
         PluginVideo.isPlugin(ep.vid) -> friendly { plugin(ep.vid).resolve(ep) }
-        TGVideo.isTG(ep.vid) -> TGVideo.resolve(IdjApp.instance.tg.client, ep)
         else -> throw ProviderException.invalid("请先在「我的 → 插件」导入对应片源插件")
+    }
+
+    /**
+     * [resolve] off the main thread. TVBox 用站点自身的异步包装，避免占住它唯一的解析线程；
+     * 插件 / CMS / TG 源也可能发起网络或本地 IO，统一交给 IO 调度器，保证电视端播放切集不卡 UI。
+     */
+    suspend fun resolveAsync(ep: HGEpisode): HGResolvedVideo = when {
+        TVBoxId.isTVBox(ep.vid) -> IdjApp.instance.tvbox.resolveAsync(ep)
+        else -> withContext(Dispatchers.IO) { resolve(ep) }
     }
 
     /** 低内存回调：把详情缓存和预取提示缩到一半 / 清空，避免其它页面被逐出时仍保留大对象。 */

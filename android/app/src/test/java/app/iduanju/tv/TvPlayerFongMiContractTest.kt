@@ -24,6 +24,7 @@ class TvPlayerFongMiContractTest {
         assertTrue(chrome.contains("TvConsole(session, ui, dims, enabled, seekPreview, alpha, tvMenuFocus, modifier)"))
         // 纯文字 chip：没有 icon 参数，文字项直接映射现有面板。
         assertTrue(tv.contains("internal fun TvTextChip("))
+        assertTrue(tv.contains("TvTextChip(if (session.playing) \"暂停\" else \"播放\""))
         assertTrue(tv.contains("TvTextChip(\"下一集\""))
         assertTrue(tv.contains("TvTextChip(\"选集\""))
         assertTrue(tv.contains("TvTextChip(\"播放器\""))
@@ -33,18 +34,15 @@ class TvPlayerFongMiContractTest {
 
     @Test
     fun topBarTitleWithResolution_withoutPhoneStyleSideRail() {
-        assertTrue(screen.contains("if (isTv) TvTopBar(session, dims, label, chromeOn, alpha, onBack)"))
+        assertTrue(screen.contains("TvTopBar(session, dims, label, chromeOn, alpha, onBack)"))
         assertTrue(tv.contains("session.tags.res"))
-        assertTrue(!screen.contains("if (isTv && !ui.locked) TvSideRail("))
+        assertTrue("侧栏残留必须删除", !screen.contains("TvSideRail("))
     }
 
     @Test
     fun centerTransportOnlyForLiveOnTv() {
         // TV 完全不渲染手机式中央 −10s / 播放 / +10s 圆钮组（换台/暂停走底部 TV 控制区）。
-        val at = screen.indexOf("// TV：中央手机式 ±10s 圆形按钮组不渲染")
-        assertTrue(at >= 0 && screen.indexOf("CenterTransport(session", at).let { it > at && it - at < 400 })
-        assertTrue(!screen.contains("if (session.live || isTv) {"))
-        assertTrue(screen.contains("if (session.live && !isTv) {"))
+        assertTrue("中央手机式圆钮组必须删除", !screen.contains("CenterTransport("))
     }
 
     @Test
@@ -66,8 +64,8 @@ class TvPlayerFongMiContractTest {
         assertTrue(!tv.contains("TvLockedBadge"))
         assertTrue(!tv.contains("\"锁定\""))
         assertTrue(!screen.contains("TvLockedBadge("))
-        assertTrue("手机/平板锁屏按钮保留", screen.contains("if (!LocalTvMode.current && (dims.wide || ui.locked)"))
-        assertTrue(screen.contains("if (nativeCode == AndroidKeyEvent.KEYCODE_MENU) {"))
+        assertTrue("锁屏残留必须删除", !screen.contains("ui.locked"))
+        assertTrue(screen.contains("AndroidKeyEvent.KEYCODE_MENU -> {"))
     }
 
     @Test
@@ -77,10 +75,17 @@ class TvPlayerFongMiContractTest {
         assertTrue(vod.indexOf("TvTextChip(\"下一集\"") < vod.indexOf("TvTextChip(\"上一集\""))
         assertTrue(vod.contains("session.retry()"))
         assertTrue(vod.contains("ui.toggle(PlayerPanel.Episodes)"))
+        // 「播放参数」与「音轨字幕」绑定同一面板，TV 菜单只保留一个真实入口。
+        assertTrue(!vod.contains("播放参数"))
+        // 下一集 / 上一集是动作项，不得错误复用选集面板高亮。
+        assertTrue(!vod.contains("TvTextChip(\"下一集\", ui.panel"))
+        assertTrue(!vod.contains("TvTextChip(\"上一集\", ui.panel"))
         assertTrue(!vod.contains("TvTextChip(\"硬解\""))
         assertTrue(!vod.contains("TvTextChip(\"循环\""))
         assertTrue(!live.contains("TvTextChip(\"反转\""))
         assertTrue(!live.contains("TvTextChip(\"跨类\""))
+        // 直播「换源」立即切换，不打开线路面板；避免与「线路」同时高亮。
+        assertTrue(!live.contains("TvTextChip(\"换源\", ui.panel"))
     }
 
     @Test

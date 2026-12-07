@@ -40,9 +40,7 @@ class TvDetailFocusQrContractTest {
 
     @Test
     fun tvboxConfig_hidesPasteOnTv() {
-        assertTrue("TVBox 配置页读取 TV 模式", config.contains("val isTv = LocalTvMode.current"))
-        assertTrue("电视上不显示粘贴入口", config.contains("if (!isTv) CapsuleButton(\"粘贴内容\""))
-        assertTrue("粘贴对话框同样只在非 TV 打开", config.contains("if (pasting && !isTv)"))
+        assertTrue("粘贴功能已删除", !config.contains("pasting") && !config.contains("粘贴内容"))
     }
 
     @Test
@@ -50,7 +48,7 @@ class TvDetailFocusQrContractTest {
         assertTrue("TVBox 配置页必须为扫码入口创建请求器", config.contains("val qrFocus = remember { FocusRequester() }"))
         assertTrue("TVBox 配置页进入后首焦点必须落到扫码导入", config.contains("qrFocus.requestFocus()"))
         assertTrue("扫码窗口关闭后必须恢复扫码入口焦点", config.contains("LaunchedEffect(isTv, qr)"))
-        assertTrue("返回键向下必须到扫码导入", config.contains("focusProperties { down = qrFocus }"))
+        assertTrue("扫码入口不再向上指向被隐藏的返回键", !config.contains("up = backFocus"))
         assertTrue("扫码入口必须连接本地文件", config.contains("right = fileFocus"))
         assertTrue("本地文件必须能返回扫码入口", config.contains("left = qrFocus"))
     }

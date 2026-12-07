@@ -11,7 +11,6 @@ import org.junit.Test
  */
 class TvUiRefreshAndDetailPerfContractTest {
     private val site = TvRepo.read("android/app/src/main/java/app/iduanju/ui/home/SiteFeedPage.kt")
-    private val channel = TvRepo.read("android/app/src/main/java/app/iduanju/tg/ChannelFeedPage.kt")
     private val home = TvRepo.read("android/app/src/main/java/app/iduanju/ui/home/HomeScreen.kt")
     private val profile = TvRepo.read("android/app/src/main/java/app/iduanju/ui/profile/ProfileScreen.kt")
     private val root = TvRepo.read("android/app/src/main/java/app/iduanju/ui/RootScreen.kt")
@@ -22,10 +21,8 @@ class TvUiRefreshAndDetailPerfContractTest {
     fun feedPagesHaveNoFloatingRefreshIcon() {
         assertTrue("SiteFeedPage 不应再有刷新盘", !site.contains("RefreshDisc"))
         assertTrue(!site.contains("Icons.Rounded.Refresh"))
-        assertTrue("ChannelFeedPage 不应再有刷新按钮", !channel.contains("Icons.Filled.Refresh"))
         // 手势刷新本身没有可见图标，保留。
         assertTrue(site.contains("GlassPullToRefresh"))
-        assertTrue(channel.contains("GlassPullToRefresh"))
         // 首页主 feed 也没有其它刷新图标。
         assertTrue(!home.contains("Icons.Filled.Refresh"))
         assertTrue(!home.contains("Icons.Rounded.Refresh"))

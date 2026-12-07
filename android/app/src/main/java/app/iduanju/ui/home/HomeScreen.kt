@@ -10,10 +10,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,18 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -84,12 +78,11 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Mirrors iOS HomeSource / HomeTab (HomeView.swift). */
-enum class HomeSource(val label: String) { hongguo("红果"), huangguo("黄果"), ai("AI剧"), channels("频道"), manga("漫画") }
+enum class HomeSource(val label: String) { hongguo("红果"), huangguo("黄果"), ai("AI剧") }
 
 sealed class HomeTab(val subLabel: String) {
     data class Hongguo(val g: HGRankGenre) : HomeTab(
@@ -168,11 +161,6 @@ private fun homePages(tv: Boolean = false): List<HomePageRef> {
     return buildList {
         app.cms.visibleSites.filterNot { it.origin.equals("TVBox", ignoreCase = true) || it.origin.startsWith("TVBox") }.forEach { add(HomePageRef("cms:" + it.key, it.name, it)) }
         app.plugins.visible(adult).filter { it.type == "video" || it.type == "shortdrama" }.forEach { add(HomePageRef("plugin:" + it.id, it.name, it)) }
-        // TV 不需要阅读与频道页签（硬规定：仅 TV 门控，手机/平板不变）。
-        if (!tv) {
-            if (app.tg.visible(adult).isNotEmpty()) add(built(HomeSource.channels))
-            if (app.manga.providers.isNotEmpty()) add(built(HomeSource.manga))
-        }
     }
 }
 
@@ -216,8 +204,6 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                 GlassButton("导入插件 / 订阅", onClick = { go("plugins") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton("导入 TVBox", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("tvbox/config") })
-                    // TV 不需要「添加频道」入口（硬规定：仅 TV 门控）。
-                    if (!isTv) GlassButton("添加频道", tone = ButtonTone.Glass, size = ButtonSize.Small, onClick = { go("channels") })
                 }
             }
         }
@@ -246,21 +232,6 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
         pages[i]
     } }
     val density = LocalDensity.current
-    // 漫画 owns its list, so its scroll is followed from outside; the other feeds report it (ReportScrolled).
-    val feedScrollConnection = remember(density) {
-        val offsets = HashMap<String, Float>()
-        val threshold = with(density) { 8.dp.toPx() }
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                val page = current
-                if (page.target != HomeSource.manga) return Offset.Zero
-                val v = ((offsets[page.key] ?: 0f) - consumed.y).coerceAtLeast(0f)
-                offsets[page.key] = v
-                if ((scrolled[page.key] == true) != (v > threshold)) scrolled[page.key] = v > threshold
-                return Offset.Zero
-            }
-        }
-    }
     val pinned by remember { derivedStateOf { scrolled[current.key] == true } }
     val isTvMode = LocalTvMode.current
 
@@ -276,27 +247,6 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
         Box(Modifier.fillMaxSize().then(if (isTvMode) Modifier else Modifier.layerBackdrop(homeBackdrop!!))) { AmbientGlow(visible = !pinned) }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Column(Modifier.dsPinned(pinned).padding(top = 6.dp)) {
-                if (!isTvMode) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(IntrinsicSize.Min)
-                            .glassSurface(RoundedCornerShape(50), backdrop = homeBackdrop, shadowRadius = 0.dp, fallbackAlpha = if (c.dark) 0.60f else 0.80f)
-                            .heightIn(min = 46.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(Modifier.weight(1f).fillMaxHeight().testTag("home.search")
-                            .pressClick(0.98f, label = "搜索", onClick = onSearch).padding(start = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text("搜索你想看的作品", color = c.secondary, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Row(Modifier.fillMaxHeight().testTag("home.filter").pressClick(label = "筛选与全部频道") { HomeChannelSheetOpen.value = true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.FilterList, null, tint = c.text, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("筛选", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
                 Spacer(Modifier.height(10.dp))
                 ChannelBar(pages, if (isTvMode) tvIndex else pager.currentPage, onMore = { HomeChannelSheetOpen.value = true }) {
                     if (isTvMode) tvPage = it else scope.launch { pager.animateScrollToPage(it) }
@@ -317,7 +267,7 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
                         HomePageBody(page, onOpenDetail, onPlay, onOpenManga, Modifier.fillMaxSize())
                     }
                 }
-            } else HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(feedScrollConnection), beyondViewportPageCount = 0,
+            } else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0,
                 key = { pages.getOrNull(it)?.key ?: it }) { index ->
                 val page = pages.getOrElse(index) { pages.first() }
                 val report = remember(page.key) { { on: Boolean -> if ((scrolled[page.key] == true) != on) scrolled[page.key] = on } }
@@ -340,8 +290,6 @@ private fun HomePageBody(
             is CMSSite -> SiteFeedPage(target, onOpenDetail)
             is PluginStore.Installed -> PluginFeedPage(target, onOpenDetail)
             HomeSource.huangguo -> app.iduanju.huangguo.HuangguoFeedPage(onOpenDetail)
-            HomeSource.manga -> app.iduanju.manga.MangaHomePage(onOpenManga)
-            HomeSource.channels -> app.iduanju.tg.ChannelFeedPage(onPlay)
             HomeSource.ai -> AiPage(onOpenDetail)
             else -> FeedPage(target as HomeSource, onOpenDetail)
         }
@@ -390,7 +338,6 @@ private fun ChannelSheet(pages: List<HomePageRef>, current: Int, onDismiss: () -
                     is HomeSource -> when (p) {
                         HomeSource.huangguo -> listOf("视频站", "App 源")
                         HomeSource.ai -> p.subs().map { it.subLabel } + if (IdjApp.instance.cms.adultUnlocked) listOf("黄果 AI 站") else emptyList()
-                        HomeSource.channels, HomeSource.manga -> emptyList()
                         else -> p.subs().map { it.subLabel }
                     }
                     else -> listOf(page.label)
@@ -483,22 +430,13 @@ private fun FeedPage(source: HomeSource, onOpen: (String) -> Unit) {
     }
     val library = IdjApp.instance.library
     val watching by remember { derivedStateOf { library.continueWatching.take(10) } }
-    val scope = rememberCoroutineScope()
-    var refreshing by remember(tab) { mutableStateOf(false) }
-    GlassPullToRefresh(refreshing, {
-        if (!refreshing) scope.launch {
-            refreshing = true
-            try { boards.mapNotNull { BoardCache.load(it, force = true) }.joinAll() } finally { refreshing = false }
+    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = rootBottomInset() + 16.dp)) {
+        if (subs.size > 1) item("tabs", "tabs") { subTabs(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
+        item("hero", "hero") { FeedHero(boards.firstOrNull(), onOpen) }
+        if (source == HomeSource.hongguo && watching.isNotEmpty()) item("watching", "watching") {
+            Box(Modifier.padding(top = 24.dp)) { ContinueRow(watching, onOpen) }
         }
-    }, Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = rootBottomInset() + 16.dp)) {
-            if (subs.size > 1) item("tabs", "tabs") { subTabs(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
-            item("hero", "hero") { FeedHero(boards.firstOrNull(), onOpen) }
-            if (source == HomeSource.hongguo && watching.isNotEmpty()) item("watching", "watching") {
-                Box(Modifier.padding(top = 24.dp)) { ContinueRow(watching, onOpen) }
-            }
-            itemsIndexed(boards, key = { _, b -> b.id }, contentType = { _, _ -> "shelf" }) { n, b -> BoardShelf(b, n == 0, onOpen) }
-        }
+        itemsIndexed(boards, key = { _, b -> b.id }, contentType = { _, _ -> "shelf" }) { n, b -> BoardShelf(b, n == 0, onOpen) }
     }
 }
 

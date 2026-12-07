@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -105,14 +104,12 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     // TV：配置页首焦点落在扫码导入；返回、扫码、本地文件组成明确焦点链。
-    val backFocus = remember { FocusRequester() }
     val qrFocus = remember { FocusRequester() }
     val fileFocus = remember { FocusRequester() }
     val repo = store.activeRepo
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var pasting by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf<QrImportServer?>(null) }
     var depot by remember { mutableStateOf<DepotPick?>(null) }
     var asking by remember { mutableStateOf<TVBoxRepo?>(null) }
@@ -144,12 +141,12 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
             try {
                 when (val r = work()) {
                     is ImportResult.Imported -> {
-                        url = ""; pasting = false; depot = null
+                        url = ""; depot = null
                         notice = "已导入「${r.repo.name}」：${r.repo.sites.size} 个站点 · ${r.repo.lives.size} 个直播源" to false
                         if (r.repo.needsTrust) asking = r.repo
                     }
-                    is ImportResult.Depot -> { url = ""; pasting = false; depot = DepotPick(r.depot, owner ?: r.depot, r.nested) }
-                    is ImportResult.Attachment -> { pasting = false; notice = "已保存 ${r.name}，本地配置可以用 ./${r.name} 引用它" to false }
+                    is ImportResult.Depot -> { url = ""; depot = DepotPick(r.depot, owner ?: r.depot, r.nested) }
+                    is ImportResult.Attachment -> { notice = "已保存 ${r.name}，本地配置可以用 ./${r.name} 引用它" to false }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { notice = errorText(e) to true } finally { busy = null }
         }
@@ -162,7 +159,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     DSPage {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             DSNavBar("TVBox 配置", leading = {
-                BackButton(modifier = if (isTv) Modifier.focusRequester(backFocus).focusProperties { down = qrFocus } else Modifier, onClick = onBack)
+                BackButton(onClick = onBack)
             })
             LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "import") {
@@ -172,15 +169,13 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                             PillButton(if (busy != null) "…" else "导入", small = true, enabled = busy == null && url.isNotBlank(), onClick = submit)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // 电视遥控没法调出系统输入法粘贴：该入口只在手机 / 平板显示。
-                            if (!isTv) CapsuleButton("粘贴内容", Icons.Rounded.ContentPaste) { pasting = true }
                             CapsuleButton(
                                 "扫码导入", Icons.Rounded.QrCode,
-                                modifier = if (isTv) Modifier.focusRequester(qrFocus).focusProperties { up = backFocus; right = fileFocus } else Modifier,
+                                modifier = if (isTv) Modifier.focusRequester(qrFocus).focusProperties { right = fileFocus } else Modifier,
                             ) { if (qr == null) qr = QrImportServer() }
                             CapsuleButton(
                                 "本地文件", Icons.Rounded.Description,
-                                modifier = if (isTv) Modifier.focusRequester(fileFocus).focusProperties { up = backFocus; left = qrFocus } else Modifier,
+                                modifier = if (isTv) Modifier.focusRequester(fileFocus).focusProperties { left = qrFocus } else Modifier,
                             ) { picker.launch(arrayOf("*/*")) }
                         }
                         busy?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { TvSpinner(14); Text(it, color = c.secondary, fontSize = 13.sp) } }
@@ -261,13 +256,6 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
         }
     }
 
-    if (pasting && !isTv) {
-        var text by remember { mutableStateOf("") }
-        TvDialog("粘贴内容", if (busy != null) "正在解析…" else "导入", { run("正在解析…", { store.importText(text) }) }, { pasting = false }, enabled = busy == null && text.isNotBlank()) {
-            TvField(text, { text = it }, "配置 JSON、M3U / TXT 频道列表或地址", singleLine = false, minHeight = 140, modifier = Modifier.heightIn(max = 280.dp))
-            notice?.takeIf { it.second }?.let { Text(it.first, color = c.accentWarm, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
-        }
-    }
     qr?.let { server ->
         QrImportDialog(
             server, notice,

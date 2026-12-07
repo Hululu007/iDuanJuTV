@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.material.icons.filled.Favorite
@@ -134,7 +133,6 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     LaunchedEffect(d) { d?.lines?.let { ls -> lineIndex = lib.preferredLine(seriesId)?.let { id -> ls.indexOfFirst { it.id == id && it.episodes.isNotEmpty() } }?.takeIf { it >= 0 } ?: 0 } }
     val eps = remember(d, lineIndex) { d?.let { dd -> dd.lines.getOrNull(lineIndex)?.episodes?.takeIf { it.isNotEmpty() } ?: dd.episodes }.orEmpty() }
     val picker = remember(seriesId) { EpisodePickerState() }
-    LaunchedEffect(eps, epGroupSize) { picker.group = EpisodeGroups.ranges(eps.size, epGroupSize).indexOfFirst { resume != null && resume.episodeIndex in it }.coerceAtLeast(0) }
     // 电视遥控：进详情页时焦点直接落在选集上——有观看历史就停在上次那一集，否则第一集。
     // 只在 TV 门控下请求一次，不改变其它平台的焦点行为，也不改动页面的焦点体系。
     val isTvDetail = LocalTvMode.current
@@ -144,17 +142,31 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
     val playFocus = remember(seriesId) { FocusRequester() }
     var episodeFocusClaimed by remember(seriesId) { mutableStateOf(false) }
     val focusEpisodeIndex = resume?.episodeIndex?.takeIf { it in eps.indices } ?: eps.indices.firstOrNull()
+    LaunchedEffect(eps, epGroupSize, focusEpisodeIndex) {
+        if (eps.isEmpty()) {
+            picker.group = 0
+            return@LaunchedEffect
+        }
+        val ranges = EpisodeGroups.ranges(eps.size, epGroupSize)
+        // 历史集所在分组优先；历史集越界时退到首焦点集，再退到第一组。
+        picker.group = ranges.indexOfFirst { resume != null && resume.episodeIndex in it }
+            .takeIf { it >= 0 }
+            ?: ranges.indexOfFirst { focusEpisodeIndex in it }
+                .takeIf { it >= 0 }
+                ?.coerceAtLeast(0)
+            ?: 0
+    }
     LaunchedEffect(isTvDetail, d?.seriesId, eps.size, picker.group, focusEpisodeIndex) {
         if (!isTvDetail || episodeFocusClaimed || eps.isEmpty() || d == null) return@LaunchedEffect
         // 等标题、海报、选集分组完成布局后再请求焦点，避免目标尚未组合。
         repeat(2) { withFrameNanos { } }
-        // 历史集 / 后面的分组先滚进视口，再落到播放按钮；遥控下第一下就能直接播放。
+        // 历史集 / 后面的分组先滚进视口；有历史时首焦点落在历史集，否则第一集。
         runCatching { episodeIntoView.bringIntoView() }
-        var claimed = runCatching { playFocus.requestFocus() }.isSuccess
+        var claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
         if (!claimed) {
-            // 首次请求可能撞上 AnimatedContent 首帧，再等一帧重试。
+            // 选集尚未组合时，播放按钮作为备用首焦点。
             withFrameNanos { }
-            claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
+            claimed = runCatching { playFocus.requestFocus() }.isSuccess
         }
         episodeFocusClaimed = claimed
     }
@@ -352,7 +364,7 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                 leading = {
                     val onHero = !(pinned || isTabletLayout)
                     // over the hero: dark glass + white glyph; pinned / tablet: theme glass
-                    GlassIconButton(
+                    if (!isTvDetail) GlassIconButton(
                         Icons.AutoMirrored.Rounded.ArrowBackIos, "返回",
                         backdrop = pageBackdrop, size = 36.dp, iconSize = 18.dp,
                         dark = if (onHero) true else c.dark, fallbackAlpha = if (onHero) 0.30f else 0.70f,
@@ -765,6 +777,8 @@ private fun EpisodeSection(
             }
         }
     }
+    // 只做一次：若首焦点集不在首组 / 正序显示范围内，先切到目标集所在分组；用户后续手动选组不再干预。
+    var focusGroupSynced by remember(sid) { mutableStateOf(false) }
     val cells = remember(ranges, g, picker.reversed) { ranges.getOrNull(g)?.toList().orEmpty().let { if (picker.reversed) it.reversed() else it } }
     androidx.compose.animation.AnimatedContent(cells, label = "eps", transitionSpec = { fadeIn(DS.select()) togetherWith fadeOut(DS.select()) }) { list ->
         // The grid of the previous line may animate out with indices the new line does not have.
@@ -773,6 +787,12 @@ private fun EpisodeSection(
         EpisodeRows(eps, shown, if (textual) textColumns(epCols) else epCols, resume?.episodeIndex, textual,
             Modifier.padding(horizontal = inset).padding(top = 12.dp),
             focusRequester = episodeFocus, focusIndex = focusTarget, bringIntoView = episodeIntoView) { i -> onPlay(sid, eps[i].ep) }
+        androidx.compose.runtime.LaunchedEffect(focusEpisodeIndex, cells) {
+            if (focusGroupSynced) return@LaunchedEffect
+            val idx = focusEpisodeIndex ?: run { focusGroupSynced = true; return@LaunchedEffect }
+            focusGroupSynced = true
+            if (idx !in shown) picker.group = ranges.indexOfFirst { it.contains(idx) }.takeIf { it >= 0 } ?: 0
+        }
     }
 }
 

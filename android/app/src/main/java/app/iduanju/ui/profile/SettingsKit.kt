@@ -120,13 +120,14 @@ private fun SubPageHeader(
 @Composable
 internal fun SettingsPage(
     title: String, onBack: () -> Unit, tvBackFocus: FocusRequester? = null, tvBackUp: FocusRequester? = null,
-    tvBackDown: FocusRequester? = null, content: @Composable ColumnScope.() -> Unit,
+    tvBackDown: FocusRequester? = null, tvInitialFocus: FocusRequester? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
     // TV（10-foot / FongMi leanback 风格）：更宽的页边距、更松的组间距；手机保持原样。
     val isTv = LocalTvMode.current
     SubPage(title, onBack, { scroll.value > 4 }, tvBackFocus = tvBackFocus,
-        tvBackUp = tvBackUp, tvBackDown = tvBackDown) { top ->
+        tvBackUp = tvBackUp, tvBackDown = tvBackDown, tvInitialFocus = tvInitialFocus) { top ->
         Column(
             Modifier.fillMaxSize().imePadding().verticalScroll(scroll).padding(horizontal = if (isTv) 24.dp else 16.dp)
                 .padding(top = top + 12.dp, bottom = 40.dp).navigationBarsPadding(),

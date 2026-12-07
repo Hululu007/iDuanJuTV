@@ -7,11 +7,46 @@ API-compatible shims on iOS, so this file only uses their common surface. Own co
 import json
 import re
 import types
+import sys
+import urllib.parse
 
 import _idj_host
 
 _EMOJI = re.compile('[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF]')
 _TAG = re.compile('<[^>]*?>')
+
+# 进程内依赖缓存：同一 URL 只编译一次，也避免依赖脚本互相引用时重复下载。
+_DEP_CACHE = {}
+
+
+def _requests_get(url):
+    import requests
+    return requests.get(url, timeout=10)
+
+
+def _safe_module_name(name):
+    """把 URL 或任意标识转成可注册进 sys.modules 的模块名。"""
+    return re.sub(r'\W', '_', name)
+
+
+def _load_dep_module(name, url):
+    """下载并执行一个依赖脚本，返回缓存模块；失败时给出可读错误。"""
+    if not re.match(r'^https?://', url):
+        raise RuntimeError('依赖脚本地址必须是 http(s)：' + str(url))
+    if url in _DEP_CACHE:
+        return _DEP_CACHE[url]
+    rsp = _requests_get(url)
+    rsp.encoding = 'utf-8'
+    if getattr(rsp, 'status_code', 200) >= 400:
+        raise RuntimeError('依赖脚本下载失败 %s：%s' % (rsp.status_code, url))
+    module_name = _safe_module_name(name)
+    module = types.ModuleType(module_name)
+    module.__file__ = url
+    exec(compile(rsp.text, url, 'exec'), module.__dict__)
+    sys.modules[module_name] = module
+    sys.modules.setdefault(name, module)
+    _DEP_CACHE[url] = module
+    return module
 
 
 def _host(name, **args):
@@ -146,13 +181,21 @@ class Spider:
         _host('log', m=msg if isinstance(msg, str) else json.dumps(msg, ensure_ascii=False, default=str))
 
     def loadModule(self, name, fileName=None):
-        """Import another spider script by http(s) address (dependency of the running script)."""
+        """Load a dependency script: direct http(s) address, or <name>.py next to the running script (WebHTV compatible)."""
         url = fileName or name
-        if not re.match(r'^https?://', url):
-            raise RuntimeError('只支持通过网址加载依赖脚本：' + str(url))
-        module = types.ModuleType(re.sub(r'\W', '_', name))
-        exec(compile(self.fetch(url).text, url, 'exec'), module.__dict__)
-        return module
+        if re.match(r'^https?://', url):
+            return _load_dep_module(name, url)
+        cached = sys.modules.get(name)
+        if cached is not None:
+            return cached
+        script_url = sys.modules.get(type(self).__module__, types.ModuleType('')).__dict__.get('__spider_url__', '')
+        if not script_url:
+            raise RuntimeError('无法根据站点脚本地址加载依赖：' + str(url))
+        # 推导目录时去掉 query/fragment，避免带 token 的订阅地址拼错依赖 URL。
+        base = urllib.parse.urlsplit(script_url)
+        directory = base.path.rsplit('/', 1)[0]
+        dependency_url = urllib.parse.urlunsplit((base.scheme, base.netloc, directory.rstrip('/') + '/' + url, '', ''))
+        return _load_dep_module(name, dependency_url)
 
     def loadSpider(self, name):
         return self.loadModule(name).Spider()

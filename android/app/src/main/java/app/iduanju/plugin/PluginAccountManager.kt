@@ -164,7 +164,12 @@ class PluginAccountManager(ctx: Context) {
 
     suspend fun startQrLogin(pluginId: String): PluginQrSession = withContext(Dispatchers.IO) {
         val v = IdjApp.instance.plugins.video(pluginId)
-        val o = v.callRaw("authQrStart", JSONObject(), 15.0)
+        val o = try {
+            v.callRaw("authQrStart", JSONObject(), 15.0)
+        } catch (e: Throwable) {
+            // 插件的扫码实现可能抛出 Error（缺少类/内存不足），必须转成可读提示，不能让登录弹窗把进程带走。
+            throw (e as? PluginException) ?: PluginException("E_QR", app.iduanju.core.tvbox.SpiderErrors.text(e))
+        }
         val token = PluginOut.s(o.opt("token"), 500)
         var rawImg = o.optString("qrImage").trim().ifEmpty { null }
         if (rawImg != null) {
@@ -198,7 +203,7 @@ class PluginAccountManager(ctx: Context) {
                 "expired" -> PluginQrStatus.Expired
                 else -> PluginQrStatus.Failed(msg.ifEmpty { "登录状态异常" })
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             PluginQrStatus.Failed((e as? PluginException)?.friendly ?: (e.message ?: "轮询失败"))
         }
     }

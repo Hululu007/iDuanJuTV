@@ -43,6 +43,25 @@ import kotlinx.coroutines.withContext
 class VideoQueueSession(val player: ExoPlayer, val detail: HGSeriesDetail, val index: Int,
     val loading: Boolean, val failure: String?, val select: (Int) -> Unit)
 
+/** 进程内唯一视频解码器。页面会话只接管监听和媒体状态，不重复创建 ExoPlayer。 */
+private object GlobalPlayer {
+    private var instance: ExoPlayer? = null
+
+    @Synchronized
+    fun acquire(ctx: Context): ExoPlayer {
+        val player = instance ?: PlayerFactory.create(ctx.applicationContext).also { instance = it }
+        player.playWhenReady = true
+        return player
+    }
+
+    @Synchronized
+    fun resetForSession(player: ExoPlayer) {
+        player.stop()
+        player.clearMediaItems()
+        player.seekTo(0L)
+    }
+}
+
 /** High-frequency playback state. Read it in lambdas / draw blocks only, never in a screen's composition. */
 @Stable
 class PlaybackClock {
@@ -78,7 +97,7 @@ class PlayerSession internal constructor(
     /** Chapters of a video book: the owner loads them and keeps the player. */
     val queued = queue != null
     private var queue: VideoQueueSession? = queue
-    val player: ExoPlayer = queue?.player ?: PlayerFactory.create(ctx).also { it.playWhenReady = true }
+    val player: ExoPlayer = GlobalPlayer.acquire(ctx)
     val clock = PlaybackClock()
     val seekExtractor = SeekPreviewExtractor()
 
@@ -247,6 +266,7 @@ class PlayerSession internal constructor(
 
     internal fun start() {
         current = this
+        GlobalPlayer.resetForSession(player)
         player.addListener(listener)
         if (!queued) loadDetail()
         pollJob = scope.launch { poll() }
@@ -259,13 +279,15 @@ class PlayerSession internal constructor(
     }
 
     internal fun release() {
+        val wasCurrent = current === this
         recordProgress(force = true)
         listOf(loadJob, watchJob, stallJob, prefetchJob, streamsJob, pollJob, completedJob).forEach { it?.cancel() }
         player.removeListener(listener)
         seekExtractor.release()
         // the next player may be loading already
-        if (current === this) { current = null; CencStore.focus(null); EpisodeCache.abandon(null) }
-        if (!queued) player.release()
+        if (wasCurrent) { current = null; CencStore.focus(null); EpisodeCache.abandon(null) }
+        // ExoPlayer 由 GlobalPlayer 持有，页面离开只停止并解绑监听，避免短时间创建多个解码器。
+        if (wasCurrent) player.stop()
     }
 
     /**

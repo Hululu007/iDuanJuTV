@@ -74,6 +74,9 @@ import app.iduanju.ui.components.SegmentedTabs
 import app.iduanju.ui.components.StatusTone
 import app.iduanju.ui.components.AdaptivePosterImage
 import app.iduanju.ui.components.ToneChip
+import app.iduanju.ui.components.tvLongPressOkFavorite
+import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvPrefetchDetail
 import app.iduanju.ui.components.dsCard
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.theme.IdjThemeColors
@@ -118,6 +121,9 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
     val lives = remember(repo) { repo?.let { store.visibleLives(it) }.orEmpty() }
     val site = sites.firstOrNull { it.uid == store.state.lastSite[repo?.id] } ?: sites.firstOrNull { !it.site.kind.isCode || repo?.trusted == true } ?: sites.firstOrNull()
     val live = lives.firstOrNull { it.uid == store.state.lastLive[repo?.id] } ?: lives.firstOrNull()
+    // 直播频道筛选输入放在顶部公共行；LiveSection 只读这个单一状态，避免第二套输入与焦点链。
+    var liveQuery by remember { mutableStateOf("") }
+    val liveCount = remember(lives) { lives.firstOrNull()?.uid.let { uid -> if (uid == null) 0 else model.live(uid).rows.size } }
     LaunchedEffect(repo?.id, sites.isEmpty(), lives.isEmpty()) { if (sites.isEmpty() && lives.isNotEmpty()) model.mode = 1 else if (lives.isEmpty() && sites.isNotEmpty()) model.mode = 0 }
     var picker by remember { mutableStateOf(false) }
     var asking by remember(repo?.id) { mutableStateOf(false) }
@@ -150,6 +156,14 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
                         }
                     }
                 } else Spacer(Modifier.weight(1f))
+                if (model.mode == 1 && live != null) {
+                    TvSearchField(
+                        liveQuery,
+                        { liveQuery = it },
+                        "搜索 ${liveCount} 个频道",
+                        Modifier.weight(1f),
+                    )
+                } else Spacer(Modifier.weight(1f))
                 Box(Modifier.widthIn(max = 220.dp), contentAlignment = Alignment.CenterEnd) {
                     val label = if (model.mode == 0) site?.site?.name else live?.live?.name
                     if (label != null) CapsuleButton(label, trailing = Icons.Rounded.KeyboardArrowDown) { picker = true }
@@ -167,11 +181,11 @@ fun TVBoxHubScreen(onOpenConfig: () -> Unit, onOpenDetail: (sid: String) -> Unit
                         else VodSection(model, repo, site, sites, onOpenDetail, onPlay, isTv = isTv, onTrust = { asking = true })
                     } else {
                         if (live == null) TvEmpty("没有直播源", "当前配置没有启用的直播列表。", "去配置管理", onAction = onOpenConfig)
-                        else key(live.uid) { LiveSection(model.live(live.uid), live) { sid, ep ->
+                        else key(live.uid) { LiveSection(model.live(live.uid), live, query = liveQuery, onPlay = { sid, ep ->
                             // 返回页后重新取一次直播列表/状态；只影响当前直播源，不动其它页和焦点链。
                             model.invalidateLive(live.uid)
                             onPlay(sid, ep)
-                        } }
+                        }) }
                     }
                 }
             }
@@ -213,16 +227,6 @@ private fun VodSection(model: TVBoxHubModel, repo: TVBoxRepo, site: TVBoxSiteRef
     BackHandler(!search.active && pane.folders.isNotEmpty()) { pane.folders.removeAt(pane.folders.lastIndex) }
 
     Column(Modifier.fillMaxSize()) {
-        if (!isTv) TvSearchField(
-            search.query, { search.query = it; if (it.isEmpty() && search.active) search.clear() },
-            if (search.all) "搜索全部 ${searchable.size} 个站点" else "搜索 ${site.site.name}",
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp), onSearch = submit,
-        ) {
-            Row(Modifier.padding(end = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ToneChip("当前站", !search.all, small = true) { if (search.all) { search.all = false; if (search.active) submit() } }
-                ToneChip("全部站", search.all, small = true) { if (!search.all) { search.all = true; if (search.query.isNotBlank()) submit() } }
-            }
-        }
         val open: (VodItem) -> Unit = { item ->
             when {
                 item.action.isNotEmpty() -> model.action(item)
@@ -336,7 +340,7 @@ private fun PosterGrid(state: LazyGridState, items: List<VodItem>, landscape: Bo
 @Composable
 private fun PosterCell(item: VodItem, landscape: Boolean, label: String?, open: (VodItem) -> Unit) {
     val c = IdjThemeColors
-    Column(Modifier.pressClick(0.97f, label = item.title) { open(item) }) {
+    Column(Modifier.tvPrefetchDetail(item.sid, delayMs = 600L).pressClick(0.97f, label = item.title) { open(item) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 3f / 4f)) {
             if (item.folder && item.cover.isEmpty()) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(c.glass), contentAlignment = Alignment.Center) { IconWell(Icons.Rounded.Folder, 44.dp) }
             else PosterArt(item.cover, Modifier.fillMaxSize(), badge = item.remark.ifEmpty { null })
@@ -459,11 +463,10 @@ private fun LivePicker(repo: TVBoxRepo, lives: List<TVBoxLiveRef>, current: Stri
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LiveSection(pane: LivePane, live: TVBoxLiveRef, onPlay: (String, Int) -> Unit) {
+private fun LiveSection(pane: LivePane, live: TVBoxLiveRef, onPlay: (String, Int) -> Unit, query: String) {
     val c = IdjThemeColors
     val store = IdjApp.instance.tvbox
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
     var locked by remember { mutableStateOf<LiveGroup?>(null) }
     LaunchedEffect(pane) { pane.ensure() }
     val unlocked = store.state.unlocked[pane.uid]
@@ -477,7 +480,6 @@ private fun LiveSection(pane: LivePane, live: TVBoxLiveRef, onPlay: (String, Int
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (!LocalTvMode.current) TvSearchField(query, { query = it }, "搜索 ${pane.rows.size} 个频道", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (query.isBlank() && groups.size > 2) ChipRow(groups, pane.group, { g -> if (pane.data?.list?.groups?.firstOrNull { it.name == g }?.let { pane.locked(it) } == true) "$g（已锁）" else LivePane.label(g) }, { g ->
             val target = pane.data?.list?.groups?.firstOrNull { it.name == g }
             if (target != null && pane.locked(target)) locked = target else pane.group = g
@@ -512,7 +514,15 @@ private fun ChannelRow(row: LiveRow, now: String, favorite: Boolean, logoTemplat
     val c = IdjThemeColors
     val ch = row.channel
     val logo = ch.logo.ifEmpty { if (logoTemplate.contains("{name}")) logoTemplate.replace("{name}", ch.guideName) else "" }
-    Row(Modifier.fillMaxWidth().pressClick(label = ch.name, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val isTv = LocalTvMode.current
+    val rowModifier = if (isTv) {
+        // TV：短按 OK 播放、长按 OK 收藏；尾部的触摸星形按钮不渲染，避免多余焦点目标。
+        Modifier.fillMaxWidth().tvFocusHighlight(radius = 14.dp).tvLongPressOkFavorite(onClick, onFavorite)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    } else {
+        Modifier.fillMaxWidth().pressClick(label = ch.name, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)
+    }
+    Row(rowModifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(56.dp, 40.dp).clip(RoundedCornerShape(10.dp)).background(c.glass).border(1.dp, c.hairline, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             if (logo.isEmpty()) Text(ch.name.take(4), color = c.secondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             else AsyncImage(ImageRequest.Builder(LocalContext.current).data(logo).crossfade(false).build(), null, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
@@ -521,6 +531,6 @@ private fun ChannelRow(row: LiveRow, now: String, favorite: Boolean, logoTemplat
             Text(ch.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(now.ifEmpty { if (ch.urls.size > 1) "${row.group.name} · ${ch.urls.size} 条线路" else row.group.name }, color = if (now.isEmpty()) c.tertiary else c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "取消收藏" else "收藏", Modifier.size(36.dp).clip(CircleShape).pressClick(label = if (favorite) "取消收藏" else "收藏", onClick = onFavorite).padding(8.dp), tint = if (favorite) c.accentWarm else c.tertiary)
+        if (!isTv) Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "取消收藏" else "收藏", Modifier.size(36.dp).clip(CircleShape).pressClick(label = if (favorite) "取消收藏" else "收藏", onClick = onFavorite).padding(8.dp), tint = if (favorite) c.accentWarm else c.tertiary)
     }
 }

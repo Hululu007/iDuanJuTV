@@ -4,23 +4,16 @@ import android.app.Activity
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -31,14 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.iduanju.BuildConfig
-import app.iduanju.PipHost
-import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.LocalLayoutMetrics
+import app.iduanju.IdjApp
+import app.iduanju.PipHost
+import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.components.LocalTvMode
-import app.iduanju.ui.components.MiniButton
-import app.iduanju.ui.theme.IdjDarkColors
 import app.iduanju.ui.theme.IdjTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -62,21 +53,29 @@ fun PlayerScreen(seriesId: String, startEp: Int, onBack: () -> Unit, queue: Vide
 private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, queue: VideoQueueSession?, onSwitchSeries: (String) -> Unit) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
-    val scope = rememberCoroutineScope()
     val metrics = LocalLayoutMetrics.current
     val dims = remember(metrics) { PlayerDimens(metrics) }
-    val inPip by PipHost.isInPip
-
+    val scope = rememberCoroutineScope()
     val session = remember(seriesId, queue?.player) { PlayerSession(ctx.applicationContext, seriesId, startEp, queue, scope) }
     val ui = remember(seriesId) { PlayerUi(ctx.applicationContext) }
     val enhance = remember(session) { EnhanceState(ctx.applicationContext, session) }
     val nextDrama = remember(session) { NextDramaController(ctx.applicationContext, session) }
-    val hud = remember { GestureHud() }
     val seekPreview = remember { SeekPreviewState() }
-    // 电视端不启用画中画（手机/平板行为不变）：跳过 PiP 状态注册，遥控返回/停止由 stopForBackground 统一处理。
-    val isTvDevice = remember { app.iduanju.ui.components.isTelevision(ctx) }
-    val pip = remember(session, activity) { if (isTvDevice) null else PlayerPip(ctx, activity, session, ui) }
     val switchSeries by rememberUpdatedState(onSwitchSeries)
+    // TV 直播 OK 三段式：长按收藏当前频道，短按打开频道列表；关闭面板后由 KeyUp 恢复正常遥控链。
+    ui.tvOkFavorite = {
+        if (session.channelList && session.episode != null) {
+            val idj = IdjApp.instance.tvbox
+            idj.toggleFavorite(session.episode!!.title)
+            session.hint = if (idj.isFavorite(session.episode!!.title)) "已收藏频道" else "已取消收藏"
+        }
+    }
+    ui.tvOkOpenChannels = {
+        ui.panel = null
+        ui.channelDrawer = false
+        ui.showChrome = true
+        ui.panel = PlayerPanel.Channels
+    }
     DisposableEffect(session) {
         session.beforePrepare = { enhance.sync(activity); enhance.install() }
         session.onEffectFailure = { enhance.onFailure() }
@@ -95,7 +94,6 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     LaunchedEffect(queue?.index, queue?.loading, queue?.failure, queue?.detail) { queue?.let(session::onQueue) }
     LaunchedEffect(session.fixture) {
         if (!session.fixture) return@LaunchedEffect
-        if (UiEvidence.landscape) setLandscape(activity, ui, true)
         if (UiEvidence.switchEpisode) { delay(6_000); session.next() }
     }
 
@@ -115,7 +113,6 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     }
     PlayerWindowEffects(session, ui, enhance, activity, ctx, dims.landscape)
     PlayerMediaSessionEffects(session, ctx, label)
-    pip?.Effects(inPip)
     nextDrama.Effects(paused = ui.panel != null)
 
     // First-frame handoff never outlives two seconds.
@@ -123,8 +120,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     val scrubbing by remember { derivedStateOf { seekPreview.active } }
     // TV（WebHTV 行为）：控制栏由用户呼出 / 返回键关闭，不自动收起；自动隐藏只属于手机 / 平板。
     val isTv = LocalTvMode.current
-    val tvChromeHeld = isTv || ui.panel != null || scrubbing || ui.channelDrawer || !session.playing ||
-        (BuildConfig.DEBUG && UiEvidence.keepChrome)
+    val tvChromeHeld = isTv || ui.panel != null || scrubbing || ui.channelDrawer || !session.playing
     LaunchedEffect(ui.showChrome, tvChromeHeld, session.playing) {
         if (ui.showChrome && !tvChromeHeld) { delay(4_000); if (!tvChromeHeld) ui.showChrome = false }
     }
@@ -132,14 +128,12 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     LaunchedEffect(dims.landscape) { if (!dims.landscape) ui.channelDrawer = false }
 
     // Pad 双栏选集只属于大屏平板；TV 不进入这条路径。
-    val padCapable = !inPip && !isTvDevice && dims.tablet && dims.landscape && metrics.widthDp >= 840 && !session.channelList && isPortraitMedia(session) && session.detail != null
     val rootFocus = remember { FocusRequester() }
     val menuControlFocus = remember { FocusRequester() }
     // TV：MENU 键再次呼出控制栏时，不重复请求首焦点，避免用户正在操作菜单时被拉回第一项。
     var menuPulseSeen by remember { mutableStateOf(0) }
     LaunchedEffect(isTv) {
         if (isTv) {
-            ui.locked = false
             delay(120)
             runCatching { rootFocus.requestFocus() }
         }
@@ -156,21 +150,20 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
             menuPulseSeen = ui.tvMenuPulse
         }
     }
-    Row(
+    Box(
         Modifier.fillMaxSize().background(Color.Black)
             // 电视遥控按键（onKeyEvent 在焦点链末端，不抢控制栏内部按钮的焦点导航）。
             .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui, onBack) else false }
             .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
     ) {
-        PlayerStage(session, ui, enhance, nextDrama, hud, seekPreview, dims, inPip, label, activity, padCapable, onBack, { pip?.enter() }, onSwitchSeries, menuControlFocus, {
+        PlayerStage(session, ui, enhance, nextDrama, seekPreview, dims, label, onBack, onSwitchSeries, menuControlFocus, {
             val text = if (session.channelList) session.episode?.title.orEmpty() else session.detail?.title.orEmpty()
             if (text.isNotEmpty()) {
                 val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("title", text))
                 session.hint = if (session.channelList) "已复制频道名" else "已复制剧名"
             }
-        }, Modifier.weight(1f).fillMaxHeight())
-        if (padCapable && ui.padDrawerOpen) PadDrawer(session, ui, onSwitchSeries)
+        }, Modifier.fillMaxSize())
     }
 }
 
@@ -186,19 +179,49 @@ private val TV_DPAD_KEYS = setOf(
     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A,
 )
+private val TV_OK_KEYS = setOf(
+    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_BUTTON_A,
+)
+
 
 private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onBack: () -> Unit = {}): Boolean {
-    if (e.type != KeyEventType.KeyDown) return false
-    // 锁屏时只留给界面上的解锁按钮，避免遥控误触播放。
     val nativeCode = (e.nativeKeyEvent as AndroidKeyEvent).keyCode
-    if (ui.locked) {
-        // 菜单键也作为解锁快捷键；其余按键交给解锁按钮的焦点点击。
-        if (nativeCode == AndroidKeyEvent.KEYCODE_MENU) {
-            ui.locked = false
-            ui.showChrome = true
-            return true
+    val androidEvent = e.nativeKeyEvent as AndroidKeyEvent
+    if (e.type != KeyEventType.KeyDown) {
+        if (e.type == KeyEventType.KeyUp && nativeCode in TV_OK_KEYS) {
+            // KeyUp 收尾：长按已经完成动作时直接复位；短按在这里才打开频道列表，避免数字遥控器把短按误判成长按。
+            if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer) {
+                if (ui.tvOkLongFired) {
+                    ui.tvOkArmed = false
+                    ui.tvOkLongFired = false
+                    return true
+                }
+                if (ui.tvOkArmed) {
+                    ui.tvOkArmed = false
+                    ui.tvOkOpenChannels?.invoke()
+                    return true
+                }
+            }
+            ui.tvOkArmed = false
+            ui.tvOkLongFired = false
+            return false
         }
         return false
+    }
+    // 直播且无控制栏/面板/抽屉时拦截 OK KeyDown：repeatCount==0 先武装短按，repeat 进入长按收藏。
+    if (session.live && !ui.showChrome && ui.panel == null && !ui.channelDrawer && nativeCode in TV_OK_KEYS) {
+        if (androidEvent.repeatCount == 0 && !ui.tvOkArmed) {
+            ui.tvOkArmed = true
+            ui.tvOkLongFired = false
+            return true
+        }
+        if (ui.tvOkArmed && !ui.tvOkLongFired && androidEvent.repeatCount > 0) {
+            ui.tvOkLongFired = true
+            ui.tvOkFavorite?.invoke()
+            return true
+        }
+        if (ui.tvOkArmed) return true
     }
     // When a TV control/panel owns focus, let Compose deliver every D-pad/OK event to that focused target.
     // The root fallback handles only keys while chrome is hidden or when no panel/drawer is active.
@@ -276,89 +299,62 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
 
 @Composable
 private fun PlayerStage(
-    session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, nextDrama: NextDramaController, hud: GestureHud, seekPreview: SeekPreviewState, dims: PlayerDimens,
-    inPip: Boolean, label: String, activity: Activity?, padCapable: Boolean, onBack: () -> Unit, onPip: () -> Unit, onSwitchSeries: (String) -> Unit,
+    session: PlayerSession, ui: PlayerUi, enhance: EnhanceState, nextDrama: NextDramaController, seekPreview: SeekPreviewState, dims: PlayerDimens,
+    label: String, onBack: () -> Unit, onSwitchSeries: (String) -> Unit,
     menuControlFocus: FocusRequester, onCopyTitle: () -> Unit, modifier: Modifier,
 ) {
     BoxWithConstraints(modifier.background(Color.Black).clipToBounds()) {
         val isTv = LocalTvMode.current
         val aspect = if (constraints.maxHeight > 0) constraints.maxWidth.toFloat() / constraints.maxHeight else 0.5625f
-        val height = constraints.maxHeight.toFloat()
-        val controls = !inPip && (ui.showChrome || ui.panel != null || ui.channelDrawer || session.error != null || nextDrama.countdownOn)
+        val controls = ui.showChrome || ui.panel != null || ui.channelDrawer || session.error != null || nextDrama.countdownOn
         // One backdrop layer for every glass surface over the video; recorded only while one of them shows.
         val layer = rememberLayerBackdrop { drawRect(Color.Black); drawContent() }
         val backdrop: Backdrop? = if (controls && !isTv) layer else null
         Box(Modifier.fillMaxSize().then(if (controls && !isTv) Modifier.layerBackdrop(layer) else Modifier)) {
-            PlayerSurface(session, ui, enhance, aspect, height, nextDrama, Modifier.fillMaxSize())
-            DanmakuLayer(session, ui, dims, inPip)
+            PlayerSurface(session, ui, enhance, aspect, Modifier.fillMaxSize())
+            DanmakuLayer(session, ui, dims)
         }
-        if (!isTv) GestureLayer(session, ui, hud, nextDrama, activity, inPip, Modifier.fillMaxSize())
-        if (inPip) return@BoxWithConstraints
-
         PlayerStatus(session, backdrop)
-        hud.Overlay(true, Modifier.align(Alignment.Center))
 
-        val chromeOn = ui.showChrome && !ui.locked
+        val chromeOn = ui.showChrome
         val fade = animateFloatAsState(if (ui.showChrome || ui.panel != null) 1f else 0f, DS.panel(), label = "chrome")
         val alpha = { fade.value }
         // Composed only while visible or fading, so a hidden HUD costs nothing.
         val present by remember { derivedStateOf { fade.value > 0.005f } }
         if (present) {
-            val locked by rememberUpdatedState(ui.locked)
             val danmakuOpen by rememberUpdatedState(ui.panel == PlayerPanel.Danmaku)
-            ChromeScrims({ if (locked) 0f else fade.value }, { if (locked || danmakuOpen) 0f else fade.value }, dims)
-            if (!ui.locked) {
-                // TV：FongMi 顶栏（返回 · 标题 · 分辨率），其余平台保持原顶栏。
-                if (isTv) TvTopBar(session, dims, label, chromeOn, alpha, onBack)
-                else TopBar(session, ui, enhance, dims, label, chromeOn, padCapable, alpha, onBack, onPip)
-            }
-            if (!ui.locked && ui.panel != PlayerPanel.Danmaku) BottomConsole(
+            ChromeScrims({ fade.value }, { if (danmakuOpen) 0f else fade.value }, dims)
+            // TV：FongMi 顶栏（返回 · 标题 · 分辨率），手机/平板残留顶栏已移除。
+            TvTopBar(session, dims, label, chromeOn, alpha, onBack)
+            if (ui.panel != PlayerPanel.Danmaku) BottomConsole(
                 session, ui, dims, label, chromeOn, seekPreview, backdrop, alpha,
-                // A tablet held in landscape has nothing to exit; only offer the toggle where it can act.
-                // TV 没有横竖屏切换：不显示手机式全屏/旋转控件。
-                canToggleOrientation = !isTv && !(dims.tablet && dims.landscape && ui.manualLandscape != true),
-                onOrientation = { setLandscape(activity, ui, !dims.landscape) },
+                canToggleOrientation = false, onOrientation = {},
                 modifier = Modifier.align(Alignment.BottomCenter),
                 tvMenuFocus = if (isTv) menuControlFocus else null,
             )
             // TV 播放操作统一收敛到底部 WebHTV 风格控制区，避免手机式侧栏形成第二套焦点域。
         }
-        // 锁屏是手机 / 平板交互：TV 端不提供锁屏入口（已从侧栏移除），这里也保持无锁状态。
-        // Screen lock is a phone/tablet interaction; TV hides the lock control entirely.
-        if (!LocalTvMode.current && (dims.wide || ui.locked) && ui.panel == null && present) Box(Modifier.align(Alignment.CenterStart).padding(start = dims.pad).graphicsLayer { this.alpha = fade.value }) {
-            CircleBtn(if (ui.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (ui.locked) "解锁" else "锁屏", ui.showChrome, dims.button, dims.buttonIcon,
-                tint = if (ui.locked) IdjDarkColors.accent else Color.White) {
-                ui.locked = !ui.locked
-                ui.showChrome = true
-                session.hint = if (ui.locked) "已锁定屏幕" else "已解锁"
-            }
-        }
         val ready = session.status.isEmpty() && session.error == null && session.firstFrame
         // TV：中央手机式 ±10s 圆形按钮组不渲染；遥控用左右键快进快退、底部菜单播放暂停。
-        if (session.live && !isTv) {
-            CenterTransport(session, dims, ui.showChrome && ready && !session.centerSuppressed && !ui.locked && ui.panel == null && !ui.channelDrawer && !nextDrama.countdownOn,
-                backdrop, Modifier.align(Alignment.Center))
-        }
         // Minimal 2 dp bottom edge progress while the HUD is hidden (no top title blocking portrait short dramas).
         if (!ui.showChrome && ui.panel == null && !session.live) EdgeProgressBar(session.clock, Modifier.align(Alignment.BottomCenter))
         // Floating seek-bar thumbnail above the thumb while scrubbing; draw-only, no touches.
         if (!session.live) SeekPreviewOverlay(state = seekPreview, extractor = session.seekExtractor, durationProvider = { session.clock.dur },
             coverUrl = session.detail?.cover.orEmpty(), portraitVideo = isPortraitMedia(session))
-        nextDrama.CountdownCard(!ui.locked, ui.panel != null, backdrop, Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
-        if (session.channelList) ChannelDrawer(session, ui, dims, ui.channelDrawer && !ui.locked, backdrop, Modifier.align(Alignment.CenterEnd))
-        PanelHost(session, ui, enhance, nextDrama, dims, inPip, backdrop, onSwitchSeries, onCopyTitle)
+        nextDrama.CountdownCard(true, ui.panel != null, backdrop, Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
+        PanelHost(session, ui, enhance, nextDrama, dims, backdrop, onSwitchSeries, onCopyTitle)
     }
 }
 
 /** Comments: lanes under the top bar / cutout, never into the bottom controls. */
 @Composable
-private fun DanmakuLayer(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens, inPip: Boolean) {
+private fun DanmakuLayer(session: PlayerSession, ui: PlayerUi, dims: PlayerDimens) {
     val preview = ui.panel == PlayerPanel.Danmaku
     val ep = session.episode
     val rawTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     var top by remember { mutableStateOf(0.dp) }
     if (rawTop > top) top = rawTop
-    if (inPip || session.channelList || !(preview || (ui.danmaku && ep != null && session.danmakuCapable))) return
+    if (session.channelList || !(preview || (ui.danmaku && ep != null && session.danmakuCapable))) return
     DanmakuOverlay(
         player = session.player,
         seriesId = session.seriesId,
@@ -370,27 +366,4 @@ private fun DanmakuLayer(session: PlayerSession, ui: PlayerUi, dims: PlayerDimen
         externalLan = session.stream?.lan ?: true,
         playing = session.playing,
     ) { android.util.Log.i("IDJ", "danmaku: $it") }
-}
-
-/** Large tablets in landscape with a portrait drama: the episode list beside the video. */
-@Composable
-private fun PadDrawer(session: PlayerSession, ui: PlayerUi, onSwitchSeries: (String) -> Unit) {
-    val d = session.detail ?: return
-    val pc = IdjDarkColors
-    Column(Modifier.width(340.dp).fillMaxHeight().background(Color(0xFF15181F)).border(1.dp, Color.White.copy(0.08f)).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(d.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            MiniButton("收起") { ui.padDrawerOpen = false }
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(Modifier.weight(1f)) { EpisodesPanel(session, onPick = { session.select(it) }, onSeason = onSwitchSeries) }
-        Spacer(Modifier.height(10.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(0.06f)).border(1.dp, Color.White.copy(0.09f), RoundedCornerShape(14.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("当前解码与音轨", color = Color.White.copy(0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            val t = session.tags
-            Text(listOfNotNull(t.res, t.range, t.codec, t.audio).joinToString(" · ").ifEmpty { "Media3 + FFmpeg 软解就绪" }, color = pc.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-    }
 }
