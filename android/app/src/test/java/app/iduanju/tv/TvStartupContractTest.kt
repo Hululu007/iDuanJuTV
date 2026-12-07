@@ -85,7 +85,7 @@ class TvStartupContractTest {
         assertTrue(fallback.contains("const val INCLUDED = false"))
         assertTrue(gradle.contains("com.chaquo.python"))
         // Python 站点常用依赖必须进入 Chaquopy pip 清单，WebHTV 式声明依赖才可直接运行。
-        for (pip in listOf("ujson", "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1", "lxml_html_clean")) {
+        for (pip in listOf("cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1", "lxml_html_clean")) {
             assertTrue("Python pip 依赖缺失：$pip", gradle.contains(pip))
         }
         val spiderPy = TvRepo.read("shared/tvbox/py/base/spider.py")

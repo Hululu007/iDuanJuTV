@@ -67,7 +67,7 @@ Pornhub / YouPorn / RedTube (mediaDefinitions) were cross-checked against its ex
 - **Chaquopy 16.1.0 — MIT** (https://github.com/chaquo/chaquopy) with CPython 3.11 (PSF License), only in builds made with
   `-Pidj.python=true`, together with the pip packages requests (Apache-2.0), urllib3 (MIT), certifi (MPL-2.0), idna
   (BSD-3-Clause), charset-normalizer (MIT), lxml (BSD-3-Clause, with libxml2 / libxslt, MIT), pycryptodome (BSD-2-Clause /
-  public domain), pyquery (BSD-3-Clause), cssselect (BSD-3-Clause), beautifulsoup4 and soupsieve (MIT), ujson (MIT),
+  public domain), pyquery (BSD-3-Clause), cssselect (BSD-3-Clause), beautifulsoup4 and soupsieve (MIT),
   cachetools (MIT), fake_useragent (Apache-2.0), m3u8 (MIT), websocket-client (Apache-2.0), js2py (BSD),
   html5lib (MIT), lxml_html_clean (MIT), typing_extensions (PSF).
 
