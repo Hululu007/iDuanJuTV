@@ -84,7 +84,7 @@ if (withPython) {
             pip {
                 listOf(
                     "requests", "lxml", "pycryptodome", "pyquery", "cssselect<1.6", "beautifulsoup4", "soupsieve<2.8",
-                    "ujson", "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1",
+                    "ujson==5.11.0", "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1",
                     "lxml_html_clean",
                 ).forEach { install(it) }
             }
