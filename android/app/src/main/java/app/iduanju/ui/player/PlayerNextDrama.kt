@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -247,7 +247,7 @@ internal fun NextDramaCountdownCard(
             Row(Modifier.heightIn(min = 40.dp).glassPill(CircleShape, dark = true)
                 .pressClick(0.94f, enabled = !loading, label = "换一部", onClick = onSwap).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Refresh, null, tint = Color.White.copy(if (loading) 0.4f else 1f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.Autorenew, null, tint = Color.White.copy(if (loading) 0.4f else 1f), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("换一部", color = Color.White.copy(if (loading) 0.4f else 0.92f), fontSize = 13.sp)
             }

@@ -314,6 +314,8 @@ data class MusicSettings(
     val maxCacheMB: Int = 2048,
     val autoFallback: Boolean = true,
     val preferredQualityId: String? = null,
+    /** 启动时自动检查并更新已安装的音乐类 idj1 插件（默认开，与视频插件订阅自动更新同一条规则）。 */
+    val autoUpdatePlugins: Boolean = true,
 ) {
     val preferredQuality: MusicAudioQuality
         get() = MusicAudioQuality.fromId(preferredQualityId)
@@ -997,6 +999,17 @@ class MusicStore(private val ctx: Context) {
     fun updateSettings(transform: (MusicSettings) -> MusicSettings) {
         settings = transform(settings)
         save(SETTINGS_KEY, settings)
+    }
+
+    /**
+     * 启动时自动检查已安装的音乐类 idj1 插件订阅并更新。
+     *
+     * 只在用户打开过音乐模块（音乐栈已初始化）时才会被调用；延迟放在调用方，且走 IO，
+     * 不和首屏 / 首帧抢线程。返回实际更新的数量。
+     */
+    suspend fun autoUpdateMusicPluginsOnStart(): Int = withContext(Dispatchers.IO) {
+        if (!settings.autoUpdatePlugins) return@withContext 0
+        runCatching { app.iduanju.IdjApp.instance.plugins.autoUpdateMusicPlugins() }.getOrDefault(0)
     }
 
     // LRU Audio Cache

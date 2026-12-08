@@ -181,7 +181,7 @@ fun PluginLoginDialog(
                     } else if (loading) {
                         GlassSpinner(size = 28.dp)
                     }
-                    if (expired) GlassButton("刷新二维码", size = ButtonSize.Small) { generation++ }
+                    if (expired) GlassButton("重新获取二维码", size = ButtonSize.Small) { generation++ }
                 }
             }
 
@@ -195,7 +195,7 @@ fun PluginLoginDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (supportsQr) {
                     GlassButton(
-                        "刷新", tone = ButtonTone.Glass, size = ButtonSize.Small, enabled = !loading,
+                        "重新获取", tone = ButtonTone.Glass, size = ButtonSize.Small, enabled = !loading,
                         modifier = if (isTv) Modifier.focusRequester(refreshFocus) else Modifier,
                         focusUp = closeFocus.takeIf { isTv }, focusDown = closeFocus.takeIf { isTv },
                     ) { generation++ }

@@ -91,6 +91,24 @@ class MainActivity : ComponentActivity() {
         app.iduanju.ui.player.PlayerSession.pauseForBackground()
         super.onStop()
         (application as? IdjApp)?.syncWebDavOnBackground()
+        // TV 上「按返回退出」走的是 finish()：此时 isFinishing 为真，音乐不能留在前台服务里继续播。
+        // 配置变更（旋转 / 主题切换）不算退出，不在这里收播放会话。
+        if (isFinishing && !isChangingConfigurations) stopMusicForExit()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && !isChangingConfigurations) stopMusicForExit()
+        super.onDestroy()
+    }
+
+    /**
+     * 退出 App 时收掉音乐播放：只有音乐对象已经被创建过（用户真正进过音乐页 / 播过歌）才构造它，
+     * 避免为了「退出时清理」把 lazy 的音乐栈在没用的机器上创建出来。
+     */
+    private fun stopMusicForExit() {
+        val app = application as? IdjApp ?: return
+        if (!app.musicStackInitialized) return
+        runCatching { app.musicPlayer.shutdown() }
     }
 }
 

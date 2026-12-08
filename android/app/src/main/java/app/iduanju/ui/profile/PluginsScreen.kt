@@ -296,7 +296,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                         }
                     }
                     RowDivider()
-                    LinkRow("重载插件运行时", ProfileIcons.reset, sub = "关闭所有 QuickJS 实例并从磁盘重新读取已安装列表与订阅",
+                    LinkRow("重载插件运行时", ProfileIcons.update, sub = "关闭所有 QuickJS 实例并从磁盘重新读取已安装列表与订阅",
                         focusRequester = if (isTv) tvReload else null, focusUp = if (isTv) chainNeighbor(tvAddChain, tvReload, -1) else null, focusDown = if (isTv) chainNeighbor(tvAddChain, tvReload, +1) else null) {
                         run { store.reloadFromDisk(); "已重载插件运行时（${store.plugins.size} 个插件 / ${store.subscriptions.size} 个订阅）" }
                     }

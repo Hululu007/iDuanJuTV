@@ -573,6 +573,42 @@ class MusicPlayerController(
         runCatching { appCtx.stopService(Intent(appCtx, MusicPlaybackService::class.java)) }
     }
 
+    /**
+     * 用户退出 App（任务被移除 / Activity 销毁且不是配置变更）时调用。
+     *
+     * 与 [dismissMiniBar] 的区别：这里把播放会话整个收掉——停前台服务、停轮询、清预解析、
+     * 释放 ExoPlayer 与 MediaSession，并让出音频焦点。电视上「按返回退出」之后进程还可能在
+     * 后台存活一段时间，只要 MediaSessionService 还在前台，音频就会继续播；所以必须在
+     * Activity 真正退出时显式 shutdown，而不是只 pause。
+     */
+    fun shutdown() {
+        fadeJob?.cancel(); fadeJob = null
+        sleepJob?.cancel(); sleepJob = null
+        activeLoadJob?.cancel(); activeLoadJob = null
+        stopPoller()
+        preResolvedNext = null
+        preResolvingId = null
+        runCatching { exo?.pause() }
+        runCatching { exo?.stop() }
+        runCatching { exo?.release() }
+        exo = null
+        isPlaying = false
+        isLoading = false
+        currentTrack = null
+        queue = emptyList()
+        currentIndex = 0
+        currentTime = 0.0
+        duration = 0.0
+        lyrics = emptyList()
+        activeLyricIndex = 0
+        showFullPlayer = false
+        miniBarDismissed = true
+        sleepRemainingSec = null
+        AppAudioArbiter.clearPendingResume()
+        AppAudioArbiter.release(AppAudioArbiter.Owner.MUSIC)
+        runCatching { appCtx.stopService(Intent(appCtx, MusicPlaybackService::class.java)) }
+    }
+
     fun setSleepTimer(minutes: Int?) {
         sleepJob?.cancel()
         sleepJob = null

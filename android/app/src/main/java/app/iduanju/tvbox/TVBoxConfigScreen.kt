@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.QrCode
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -284,7 +283,7 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
     asking?.let { r -> TrustDialog(r, { ok -> asking = null; store.setTrust(r.id, if (ok) Trust.Trusted else Trust.Denied) }, { asking = null; if (r.record.trust == Trust.Ask) store.setTrust(r.id, Trust.Denied) }) }
     menu?.let { r ->
         TvSheet(r.name, { menu = null }) {
-            if (r.record.url.isNotEmpty()) TvRow("刷新", "重新获取配置，站点的缓存一并更新", leading = { Icon(Icons.Rounded.Refresh, null, Modifier.size(20.dp), tint = c.secondary) }, onClick = { menu = null; run("正在刷新…", { store.refresh(r.id) }) })
+            // TV 版不提供「刷新」入口：地址仍是原来那条，重新导入同一地址即可覆盖更新。
             TvRow("重命名", onClick = { menu = null; renaming = r })
             if (r.config.hasCode) TvRow(if (r.trusted) "取消信任" else "信任", if (r.trusted) "它的代码站点将停止运行" else null, onClick = { menu = null; if (r.trusted) store.setTrust(r.id, Trust.Denied) else asking = r })
             if (r.record.url.isNotEmpty()) TvRow("地址", r.record.url)

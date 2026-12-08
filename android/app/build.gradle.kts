@@ -3,8 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-// TVBox Python sites need the embedded interpreter (wheels are fetched at build time): opt in with -Pidj.python=true.
-val withPython = providers.gradleProperty("idj.python").orNull == "true"
+// TVBox Python sites need the embedded interpreter (wheels are fetched at build time).
+// 默认开启：所有构建 / 测试包 / 发布包都必须带 Python（AGENTS.md §8.6.1 硬性约束）。
+// 仅在明确声明「不带 Python」时用 -Pidj.python=false 关闭。
+val withPython = providers.gradleProperty("idj.python").orNull != "false"
 if (withPython) apply(plugin = "com.chaquo.python")
 
 android {
@@ -18,8 +20,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1657
-        versionName = "1.6.57-android"
+        versionCode = 1658
+        versionName = "1.6.58-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaquopy requires an explicit ABI list (each one costs about 17 MB): ARM by default, emulators with
         // -Pidj.abis=arm64-v8a,armeabi-v7a,x86_64. Without Python every ABI of the native dependencies is packaged.

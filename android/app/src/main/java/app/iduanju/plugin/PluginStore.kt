@@ -366,6 +366,51 @@ class PluginStore(private val ctx: Context,
         }
     }
 
+    /**
+     * 只更新「音乐类」idj1 插件订阅（电视音乐页的订阅管理专用）。
+     *
+     * 与 [autoUpdateInstalledFromSubscriptions] 共用同一把锁与同一套「只更新已安装」规则，
+     * 区别只在过滤条件：这里只处理 `type == "music"` 的订阅条目，不碰视频 / 漫画订阅。
+     * 返回实际更新的插件数量；已有更新任务在跑时返回 -1。
+     */
+    fun autoUpdateMusicPlugins(): Int {
+        if (!autoUpdating.compareAndSet(false, true)) return -1
+        try {
+            val snapshot = onMain { subscriptions.toList() }
+            if (snapshot.isEmpty()) return 0
+            val installed = onMain { plugins.associate { it.id to it.version } }
+            val freshSubs = ArrayList<Pair<String, PluginSubscription>>(snapshot.size)
+            val pending = ArrayList<String>()
+            for (s in snapshot) {
+                val fresh = runCatching { PluginSubscription.apply(subscriptionLoader(s.url), s.url) }
+                    .getOrElse { s.copy(error = (it as? PluginException)?.friendly ?: it.message) }
+                freshSubs += s.url to fresh
+                if (fresh.error != null) continue
+                for (e in fresh.plugins) {
+                    if (e.type?.trim()?.lowercase() != "music") continue
+                    val current = installed[e.id] ?: continue
+                    val v = e.version
+                    if (v != null && PluginManifest.compare(v, current) > 0) pending += e.manifest
+                }
+            }
+            onMain {
+                for ((url, f) in freshSubs) {
+                    val i = subscriptions.indexOfFirst { it.url == url }
+                    if (i >= 0) subscriptions[i] = f
+                }
+                saveSubs()
+            }
+            var updated = 0
+            for (manifestUrl in pending) {
+                val bundle = runCatching { downloadBundle(manifestUrl) }.getOrNull() ?: continue
+                runCatching { install(bundle, "音乐订阅更新"); updated++ }
+            }
+            return updated
+        } finally {
+            autoUpdating.set(false)
+        }
+    }
+
     /** 启动后延迟执行，低优先级后台线程；不阻塞首帧，也不和首屏请求抢线程。 */
     fun scheduleAutoUpdateOnStart() {
         // 不读 Compose 状态（TV 初始化线程上构造）：直接看持久化数据是否为空。

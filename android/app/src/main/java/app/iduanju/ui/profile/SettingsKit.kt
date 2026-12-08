@@ -276,8 +276,7 @@ internal object ProfileIcons {
     val plugin = Icons.Outlined.Extension
     val license = Icons.Outlined.Description
     val update = Icons.Outlined.SystemUpdate
-    val reset = Icons.Outlined.Refresh
-    val key = Icons.Outlined.Key
+        val key = Icons.Outlined.Key
     val photos = Icons.Outlined.PhotoLibrary
     val trash = Icons.Outlined.Delete
     val play = Icons.Outlined.SmartDisplay

@@ -52,7 +52,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
      * 电视端点播/TVBox/直播是主路径，音乐对象（OkHttp 客户端、音效存储、MediaSession 控制器）
      * 只在首次进入音乐入口时构建，启动阶段零成本。
      */
-    val musicStore: app.iduanju.music.MusicStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    // 三个音乐 lazy 委托保留在字段上：退出清理要用 isInitialized 只读探测，不能触发构造。
+    private val musicStoreDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.music.AppAudioArbiter.init(this)
         app.iduanju.music.AppAudioArbiter.videoHooks = object : app.iduanju.music.AppAudioArbiter.VideoHooks {
             override fun pauseForMusicTakeover() {
@@ -62,15 +63,25 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         }
         app.iduanju.music.MusicStore(this)
     }
+    val musicStore: app.iduanju.music.MusicStore by musicStoreDelegate
     val lxMusicStore: app.iduanju.music.LXMusicSourceStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.music.LXMusicSourceStore(this)
     }
     val musicFreeStore: app.iduanju.music.MusicFreePluginStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.music.MusicFreePluginStore(this)
     }
-    val musicPlayer: app.iduanju.music.MusicPlayerController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    private val musicPlayerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.music.MusicPlayerController(this, musicStore)
     }
+    val musicPlayer: app.iduanju.music.MusicPlayerController by musicPlayerDelegate
+    /**
+     * 音乐栈是否已被真正使用过（只读探测，不会触发 lazy 构造）。
+     *
+     * 退出 App 时用它决定要不要 shutdown：没进过音乐页的机器不该为了清理而创建整个音乐栈，
+     * 否则「退出清理」本身会变成一次额外的初始化开销。
+     */
+    val musicStackInitialized: Boolean
+        get() = musicStoreDelegate.isInitialized() && musicPlayerDelegate.isInitialized()
     /** WebDAV 多端同步（与手机版同协议）；首次使用才创建，未配置时不会初始化。 */
     val webdav: app.iduanju.data.WebDAVSync by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         app.iduanju.data.WebDAVSync(this)

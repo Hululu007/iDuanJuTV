@@ -229,6 +229,31 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 - `:app:testDebugUnitTest` 为 TV 交互契约测试，当前全部通过。
 - 若本机 `local.id.seewo.com` 解析到内网地址，`:core:test` 的 TVBox 网络用例会被 NetGuard 拦截并失败；这是本机 DNS / 测试夹具环境问题，不是代码回归。
 
+### 8.6.1 Python 运行时：默认必须带（硬性约束）
+
+**从本条起，所有构建 / 测试包 / 发布包默认都带 Python 解释器，除非任务里明确声明「不带 Python」。**
+
+- 开关位置：`android/app/build.gradle.kts` 的 `withPython = providers.gradleProperty("idj.python").orNull == "true"`。
+- 默认构建命令（**日常只用这一条**）：
+
+  ```powershell
+  cd F:\data\iduanjutv\iDuanJuTV\android
+  .\gradlew.bat :app:assembleDebug -Pidj.python=true -Pidj.abis=arm64-v8a,armeabi-v7a
+  ```
+
+- 不带 Python 的对照命令（仅调试用）：`.\gradlew.bat :app:assembleDebug -q`。
+- Python 版本 3.11（Chaquopy），pip 依赖：`requests`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.6`、`beautifulsoup4`、`soupsieve<2.8`、`cachetools`、`fake_useragent<2`、`m3u8`、`websocket-client`、`js2py`、`html5lib==1.1`、`lxml_html_clean`。
+- ABI：默认只打 `arm64-v8a,armeabi-v7a`（每个 ABI 约 +17 MB）；要覆盖模拟器再加 `-Pidj.abis=arm64-v8a,armeabi-v7a,x86_64`。
+- 源码集切换：`sourceSets["main"].java.srcDir(if (withPython) "src/python/java" else "src/nopython/java")`；`src/nopython` 下的 `QuickJsTvEngine.kt` / `JarRuntime.kt` 桩在带 Python 时不参与编译。
+- 出包后必须核验 APK 内含 `lib/arm64-v8a/libpython3.11.so` 与 `assets/chaquopy/` 条目，否则视为「没带 Python」作废重出：
+
+  ```powershell
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $z=[System.IO.Compression.ZipFile]::OpenRead("app\build\outputs\apk\debug\app-debug.apk")
+  $z.Entries | Where-Object { $_.FullName -match 'libpython|chaquopy' } | Select-Object -First 10 FullName
+  $z.Dispose()
+  ```
+
 ### 8.7 详情页选集初始焦点（遥控）
 
 - 进详情页（`ui/detail/DetailScreen.kt`）时，遥控焦点直接落在选集网格：有观看历史就落在 `resume.episodeIndex`，否则落在第一集。手机 / 平板不请求焦点，行为不变。
@@ -246,6 +271,31 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 
 - TVBox 配置页的「粘贴内容」按钮与粘贴对话框只在非 TV 环境渲染（`if (!isTv)` / `if (pasting && !isTv)`）；电视遥控无法调出系统输入法，保留入口只会造成死路。
 - `TVBoxStore.importPasted` 等底层能力保留，手机 / 平板入口不变。
+
+### 8.9.1 TV 版清除「刷新」入口（P3）
+
+TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新进入 / 切换分类 / 重新导入同一地址就等价于刷新。
+
+已删除的入口：
+
+| 位置 | 原内容 | 处理 |
+|---|---|---|
+| `ui/music/MusicTvScreen.kt` 顶部栏 | `Icons.Filled.Refresh`「刷新榜单」 | 删除按钮、`refreshFocus` 请求器一并去掉；顶部栏焦点链改为 `返回 ↔ 设置` |
+| `ui/music/MusicTvScreen.kt` 设置页 | 订阅更新两行的 `Icons.Filled.Refresh` | 图标换成 `Icons.Filled.SystemUpdate`，功能保留 |
+| `tvbox/TVBoxHubScreen.kt` 推荐区 | `MoreLink("刷新", Icons.Rounded.Refresh)` | 删除，保留加载中 spinner |
+| `tvbox/TVBoxConfigScreen.kt` 配置菜单 | `TvRow("刷新", …)` → `store.refresh(id)` | 删除菜单行；`TVBoxStore.refresh()` 底层函数保留（重新导入同一地址即覆盖） |
+| `ui/profile/SettingsKit.kt` | `ProfileIcons.reset = Icons.Outlined.Refresh` | 常量删除，插件页「重载插件运行时」改用 `ProfileIcons.update` |
+| `ui/profile/PluginLoginDialog.kt` | 「刷新二维码」/「刷新」按钮 | 文案改「重新获取二维码」/「重新获取」，功能保留（二维码过期必须能重取） |
+
+**保留的非刷新图标**（语义不同，不要误删）：
+
+- `ui/search/SearchScreen.kt`「换一批」热搜词（`Icons.Rounded.Sync`）。
+- `ui/player/PlayerNextDrama.kt`「换一部」（原 `Icons.Filled.Refresh`，已改成 `Icons.Filled.Autorenew`，语义是换推荐剧集）。
+- `ui/profile/WebDAVSyncScreen.kt`「自动多端同步」/「立即双向同步」（`Icons.Outlined.Sync`）。
+- `ui/profile/PluginsScreen.kt`「检查更新」（`ProfileIcons.sync`）。
+- `MainActivity.kt` 启动超时的「重新加载」按钮（启动失败兜底）。
+
+**焦点链影响**：删除顶部栏刷新后，音乐页顶部栏只剩「返回 ↔ 设置」；页签「上」、搜索框「上」、清除键「上」、扫码键「上」统一落到 `settingsFocus`（原先 Discover 页签落到刷新键）。其余焦点规则未变。
 
 ### 8.10 电视启动与 TVBox 性能
 
@@ -424,13 +474,15 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 进入页面后焦点落在第一个页签；链结构：
 
 ```
-返回 ←→ [发现] ←→ [我的收藏] ←→ [最近播放] ←→ 刷新（仅「发现」）
+顶部栏：返回 ←→ 设置（音乐设置）←→ 刷新（仅「发现」）
                           ↓
-                    榜单行（仅「发现」，整行一个焦点目标，左右换榜、确认/下键进曲目）
+页签行：[发现] ←→ [我的收藏] ←→ [最近播放] ←→ 搜索框 → 清除键 → 扫码按钮
+                          ↓（发现页）
+榜单行：[每日推荐] ←→ [私人 FM] ←→ 榜单（整行一个焦点目标，左右换榜）
                           ↓
-                      曲目列表（上下移动，首行「上」回榜单行或页签）
+                      曲目列表（上下移动）
                           ↓
-                      迷你播放条（上键回页签；左右在按钮间移动）
+                      迷你播放条（左右在按钮间移动）
 ```
 
 - 迷你播放条：`上一首 · 播放/暂停 · 下一首 · 收藏`，四个独立请求器，左右显式连接。
@@ -438,6 +490,7 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 - 方向规则写在 `focusProperties` 且排在焦点节点（`tvRemoteClick` / `focusable`）之前。
 - 每个 `FocusRequester` 只绑一个节点；页签与榜单行请求器提到页面级 `remember`，避免条件分支回收后重建导致目标漂移。
 - 页签 / 榜单切换后由 `focusListOnce` 一次性把焦点落到内容首行；首次进入页面不抢焦点。
+- 快捷入口请求器 `quickDailyFocus` / `quickFmFocus` 只在「发现」行组合；其余页签下键直接进列表首行，不引用未组合节点。
 
 #### 8.18.5 数据来源现状（P1）
 
@@ -445,6 +498,26 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 - 「我的收藏」/「最近播放」：`musicStore.favorites` / `musicStore.recents`（本地持久化，已接入 WebDAV 同步元数据）。
 - 封面统一走 `AdaptivePosterImage`（按设备档位采样、离开组合自动取消请求）；禁止直接用 `AsyncImage` 绕开采样策略。
 - 音乐类插件不出现在通用插件管理中（`PluginStore.musicPlugins()` 单独枚举），与「小说 / 漫画 / 音乐订阅不在 TV 插件管理里显示」的既有规则一致。
+
+#### 8.18.5b 搜索框位置：页签行行尾（三个页签常驻）
+
+- **搜索框在页签行**，与「发现 / 我的收藏 / 最近播放」同一排、靠右端（对应真机截图红圈位置）：`Spacer(weight(1f))` 把搜索区推到行尾，切页签时位置不变。
+- 页签行焦点顺序：`返回 ↔ 发现 ↔ 我的收藏 ↔ 最近播放 ↔ 搜索框 → 清除键 → 扫码`；末页签右键直达 `searchFocus`，不得跳过或停在原地。
+- 榜单**另起一行**，只属于「发现」：整行一个焦点目标（`chartRowFocus`，左右换榜、确认进曲目），「上」回搜索框、「下」进曲目首行；榜单子项不得各自聚焦。
+- 榜单行行首新增两个快捷入口：`每日推荐`（`fetchDailyRecommendations`，结果进列表）与 `私人 FM`（`fetchPersonalFM`，直接起播并填队列）。
+- 发现页内容优先级：**搜索结果 > 每日推荐 > 榜单**。选榜（`selectChart`）会清掉每日推荐占用，避免推荐结果挡住榜单。
+- 页签「上」统一回顶部栏的设置键；设置键左右分别接「返回」/「刷新」（刷新只在发现页组合）。
+- 搜索区三个独立焦点目标：`searchFocus`（搜索框，OK = 打开扫码输入）、`clearFocus`（有搜索词时才组合，OK = 清空）、`qrFocus`（扫码按钮）。
+- 电视上没有软键盘输入路径：搜索词一律经 `QrSearchServer`（与全局搜索同一套协议）由手机推送；**推送后自动关闭窗口并直接出结果**，不需要在电视上再按确认。
+- 搜索结果优先于榜单（`searchResults ?: 榜单曲目`）；清空搜索即回到榜单。换搜索词 / 换榜 / 换页签时列表 `scrollToItem(0)`。
+- 榜单为空（未装音乐插件）时榜单行不组合 `focusable`，这一行只剩搜索与扫码，方向键不会停在空行上。
+
+#### 8.18.5c 退出 App 必须停音乐
+
+- 根因：`MusicPlaybackService` 是前台 `MediaSessionService`，`MainActivity.onStop` 只暂停视频；电视「按返回退出」后进程仍在后台，音乐继续出声。
+- 修复：`MainActivity.onStop/onDestroy` 中 `if (isFinishing && !isChangingConfigurations) stopMusicForExit()`；配置变更（旋转 / 主题）不算退出。
+- `MusicPlayerController.shutdown()`：停前台服务 → 停轮询 / 取消加载与淡入淡出 → 释放 `ExoPlayer` → 清空队列与当前曲目 → `AppAudioArbiter.release(MUSIC)`。
+- 只读探测：`IdjApp.musicStackInitialized` 基于 `musicStoreDelegate.isInitialized() && musicPlayerDelegate.isInitialized()`；**没进过音乐页的机器不会为退出清理而创建音乐栈**。为此两个 lazy 委托改成私有字段 + `by` 委托属性，公开属性名与类型不变。
 
 #### 8.18.6 音频仲裁
 
@@ -459,27 +532,59 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 
 #### 8.18.7 契约测试
 
-- `TvMusicScreenContractTest`（7 条）：共享焦点组件、方向规则顺序、请求器唯一性、首焦点落在首页签、返回回首页、音乐对象惰性、封面走 `AdaptivePosterImage`。
+- `TvMusicScreenContractTest`（12 条）：共享焦点组件、方向规则顺序、请求器唯一性、首焦点落在首页签、返回回首页、音乐对象惰性、封面走 `AdaptivePosterImage`；另钉住「退出 App 收播放会话」「退出探测不构造音乐栈」「搜索行三页签共用」「榜单行仍是单一焦点目标」。
 - `TvLayoutContractTest.tvMusicTabIsInTabRoutesAndNavItemsInSameOrder`：钉住 `tabRoutes` 字符串顺序、`RootRoutes` 含 `music`、`composable("music")` 注册、手机分支不变。
-- 当前基线：`testDebugUnitTest` **141 tests / 0 failed**。
+- 当前基线：`testDebugUnitTest` **152 tests / 0 failed**。
 
-#### 8.18.8 P1 之后（待做，尚未实现）
+#### 8.18.8 P2（已实现）
 
-1. **P2-A 扫码登录**：网易云 / QQ / 酷狗 / 汽水四平台，复用 `LocalQrCode.kt` 与既有 TV 扫码组件。
-2. **P2-B 音乐设置页**：音源开关、`type: "music"` 订阅管理、启动自动更新。
-3. **P2-C 推荐与音效**：每日推荐 / 私人 FM（`fetchDailyRecommendations` / `fetchPersonalFM` 已就绪）、均衡器、睡眠定时。
-4. **P3（可选）**：MusicFree / LX 脚本源 UI（运行时代码已移植，界面未接）。
+入口：音乐页顶部栏「设置」图标 → `MusicTvSettingsDialog`（独立对话框，焦点只在对话框内串联）。
+
+| 区块 | 内容 | 实现要点 |
+|---|---|---|
+| 订阅更新 | 启动自动检查开关 + 立即检查更新 | `MusicSettings.autoUpdatePlugins`（默认开）；`MusicStore.autoUpdateMusicPluginsOnStart()` 走 IO，进入音乐页才触发一次 |
+| 音乐订阅 | 扫码添加订阅、订阅列表（按 OK 移除） | 复用 `QrImportServer` + `QrImportDialog`；手机推送后自动关闭窗口并 `plugins.interpret(url)`，订阅内音乐插件逐个安装 |
+| 音乐账号 | 已安装音乐插件列表，按 OK 扫码登录 | 复用 `PluginLoginDialog`（插件需声明 `authQrStart/authQrPoll`） |
+| 音效 | 均衡器开关 + 预设 | `player.fxStore.pick(preset)` / `update(...)`；`MusicFXStore` 已接 ExoPlayer AudioProcessor |
+| 睡眠定时 | 关闭 / 30 / 60 / 90 分钟 | `player.setSleepTimer(minutes)`，到点 30s 淡出停止 |
+| 发现页 | 每日推荐 / 私人 FM | 行首两个胶囊入口：`fetchDailyRecommendations` 结果进列表；`fetchPersonalFM` 直接起播并填队列 |
+
+- 自动更新只在**已安装**插件上升级版本（`PluginStore.autoUpdateMusicPlugins()`），只处理 `type == "music"` 的订阅条目，与视频订阅自动更新共用同一把 `autoUpdating` 锁。
+- 设置页不新增任何 `onCreate` 语句，不改变启动路径。
+- 未做：`MusicFree` / `LX` 脚本源的独立管理界面（运行时代码已移植，界面仍走通用订阅导入）。
 
 #### 8.18.9 构建与出包
 
 ```powershell
 cd F:\data\iduanjutv\iDuanJuTV\android
-.\gradlew.bat :app:compileDebugKotlin -q
-.\gradlew.bat :app:testDebugUnitTest -q
-.\gradlew.bat :app:assembleDebug -q
-Copy-Item app\build\outputs\apk\debug\app-debug.apk ..\test-builds\app-debug-p1-music-tv.apk -Force
+.\gradlew.bat ":app:compileDebugKotlin" "-Pidj.python=true" "-Pidj.abis=arm64-v8a,armeabi-v7a" -q
+.\gradlew.bat ":app:testDebugUnitTest" "-Pidj.python=true" "-Pidj.abis=arm64-v8a,armeabi-v7a"
+.\gradlew.bat ":app:assembleDebug" "-Pidj.python=true" "-Pidj.abis=arm64-v8a,armeabi-v7a"
+Copy-Item app\build\outputs\apk\debug\app-debug.apk ..\test-builds\app-debug-<tag>.apk -Force
 ```
 
+- Gradle 参数必须整体加引号（`-Pidj.python=true` 单独写会被 Gradle 当成任务名，报 `Task '.python=true' not found`）。
+- 本机 Java 25 与 Gradle 8.11.1 不兼容，构建前设 `JAVA_HOME=C:\Tools\jdk-21.0.12.1+1`。
 - P0 包：`test-builds\app-debug-p0-music-data.apk`（38.0 MB，仅数据层）。
 - P1 包：`test-builds\app-debug-p1-music-tv.apk`（40.6 MB，含 TV 音乐页）。
+- P1-r2 包：`test-builds\app-debug-p1-music-tv-r2.apk`（40.6 MB，含退出停播 + 榜单行搜索）。
+- P1-r3 包：`test-builds\app-debug-p1-music-tv-r3.apk`（40.6 MB，搜索行改为三页签共用）。
+- P2 包：`test-builds\app-debug-p2-music-tv.apk`（38.0 MB，搜索框进页签行 + 音乐设置 / 推荐 / 音效 / 睡眠定时）。
+- P3 包：`test-builds\app-debug-p3-python-norefresh.apk`（68.6 MB，**带 Python 3.11**，全量清除刷新入口，SHA256 `87CD1D9472C0361C71848290783AFB81E5CBC2FDF6CC1851835DD63A42862F7F`）。
 - 出测试包默认**不提交、不推送、不发布**；发布走 `v<major>.<minor>.<patch>-android` tag + `docs/releases/<tag>.md`。
+
+## 9. 发布记录
+
+| tag | versionCode | 说明 |
+|---|---|---|
+| `v1.6.57-android` | 1657 | 网盘扫码登录、启动品牌窗、直播 OK 三段式、纯 TV 清理 |
+| `v1.6.58-android` | 1658 | **Python 默认内置**；全量清除刷新入口；音乐模块 P2 收尾 |
+
+### 9.1 发布流程（1.6.58 起）
+
+1. 改 `android/app/build.gradle.kts` 的 `versionCode` / `versionName`（tag 必须与 `versionName` 一致，CI 会校验）。
+2. 写 `docs/releases/v<version>-android.md`（缺这个文件 CI 直接失败）。
+3. 更新 `THIRD_PARTY_NOTICES.md` 里的依赖清单（Python 依赖变化必须同步）。
+4. `git add`（`test-builds/` 已在 `.gitignore`，不会带进提交）→ `git commit` → `git tag v<version>-android`。
+5. `git push origin main --follow-tags`，`.github/workflows/release-tv-android.yml` 用 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` 两个仓库 Secret 签名，出 `dist/iDuanJu-<version>.apk` + `SHA256SUMS.txt` 并挂到 GitHub Release。
+- CI 里 release 构建已经固定 `-Pidj.python=true`，与 §8.6.1 的默认开启一致；`-Pidj.python=false` 只给本地调试用。

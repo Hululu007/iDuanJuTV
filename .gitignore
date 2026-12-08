@@ -37,3 +37,6 @@ review_app/
 /PluginsSrc/
 /STV/Resources/Plugins/
 /local-plugins/
+
+# Local test APKs (never committed)
+/test-builds/
