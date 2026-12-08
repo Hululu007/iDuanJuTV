@@ -311,7 +311,7 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 
 - `tvFocusHighlight()` **只观察并绘制**焦点，不得调用 `focusTarget()` / `focusable()`；创建额外焦点节点会让导航项产生双焦点，表现为「我的」/ TVBox 到不了、焦点不可见或方向键停住。真正的焦点节点只能由 `tvRemoteClick`、`clickable`、`toggleable`、`selectable` 或调用点显式 `focusable()` 创建一次。
 - Modifier 顺序固定为：`focusRequester` → `focusProperties` → `tvFocusHighlight` → `focusable/clickable/toggleable`。`GlassTextField` 必须是 `fieldModifier.then(tvFocusHighlight().focusable())`，不得把 `fieldModifier` 放到 `focusable()` 后面。
-- TV 左侧主导航 `GlassNavigationRail` 为每个项目创建一个 `FocusRequester`，显式 `up/down` 串起 `首页 → 搜索 → TVBox（有配置时）→ 我的`，确认键统一走 `tvRemoteClick`，不依赖盒子厂商的空间焦点算法。
+- TV 左侧主导航 `GlassNavigationRail` 为每个项目创建一个 `FocusRequester`，显式 `up/down` 串起 `首页 → 搜索 → 音乐 → TVBox（有配置时）→ 我的`，确认键统一走 `tvRemoteClick`，不依赖盒子厂商的空间焦点算法。
 - 「我的」进入后首焦点仍落在首屏「插件」；扩展与插件组内显式连接 `插件 → TVBox 配置 → 片源管理`。TVBox 配置页进入后首焦点落在「扫码导入」，链为 `返回 ↕ 扫码导入 ↔ 本地文件`；扫码窗口关闭或手机推送自动关闭后，焦点恢复到「扫码导入」。
 - TV 可见交互不得直接使用裸 `.clickable`；卡片/行/演员/频道使用 `pressClick`、`rowClick`、`tvRemoteClick` 或已有 TV 组件。纯触摸遮罩用 `pointerInput`，不要创建遥控焦点节点。
 - 焦点契约测试：`TvFocusContractTest` 钉住「高亮不创建焦点节点、输入框顺序、主导航显式链」；`TvDetailFocusQrContractTest` 钉住 TVBox 扫码首焦点及关闭后恢复。
@@ -386,3 +386,100 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
 - `EpisodeSection` 新增 `focusGroupSynced` 只同步一次；`EpisodeRows.focusIndex` 继续只接收当前 `shown` 列表内的全局集索引，禁止改成 shown 内下标，否则历史高亮与首焦点会错位。
 - TVBox 海报墙 `PosterCell` 挂 `tvPrefetchDetail(item.sid, delayMs = 600L)`：焦点停留 600ms 才预取详情，比红果源慢一档；LOW / ≤2GB 设备由 `detailPrefetchConcurrency == 0` 继续关闭，避免 TVBox 站点唯一线程被遥控滑动打爆。
 - 该 Modifier 是观察型焦点钩子，不创建焦点节点；预取成功后进详情命中 `Catalog` 缓存。契约测试锚点（`TvDetailFocusQrContractTest` / `TvLayoutContractTest` / `TvP0PerformanceContractTest`）不得改动。
+
+### 8.18 音乐模块（P0 数据层 + P1 TV 界面）
+
+参考仓库：`my-name-is-alan/iDuanJu`（手机版，对比基线 `e2097ad` v1.0.18）。本项目只移植**数据层 / 播放层 / 音效**与一套**纯 TV 界面**，不搬手机 UI。
+
+#### 8.18.1 目录与职责（`android/app/src/main/java/app/iduanju/music/`）
+
+| 文件 | 职责 |
+|---|---|
+| `MusicModels.kt` | `MusicTrack` / `MusicChart` / `MusicPlaylist` / `MusicStore`（收藏、最近、歌单、NAS、音源偏好、同步元数据） |
+| `MusicProviders.kt` | `MusicProviderHub`：日推、私人 FM、推荐歌单、榜单、多源搜索、音源解析、歌词 |
+| `MusicProviderNetease/QQ/Kugou/Qishui/NasLyrics.kt` | 各上游直连客户端（全部 `Proxy.NO_PROXY`，无中转服务器） |
+| `PluginMusic.kt` / `MusicFreeSource.kt` / `MusicLXSource.kt` | `type: "music"` 的 idj1 插件桥、MusicFree 与 LX 脚本源 |
+| `MusicPlayerController.kt` | 唯一 ExoPlayer 音频实例、队列、预解析下一首、淡入淡出、睡眠定时 |
+| `MusicPlaybackService.kt` | `MediaSessionService` 前台服务（`AndroidManifest.xml` 已注册 `mediaPlayback`） |
+| `AppAudioArbiter.kt` | 音频仲裁：音乐与视频互斥抢占，视频起播淡出音乐、视频退出淡入续播 |
+| `MusicEffects.kt` / `YimengMusicTheme.kt` / `LocalQrCode.kt` | 均衡器等音效、主题、本地二维码 |
+
+界面层：`android/app/src/main/java/app/iduanju/ui/music/MusicTvScreen.kt`（**只有 TV 实现**）。
+
+#### 8.18.2 惰性与启动约束
+
+- `IdjApp` 中 `musicStore` / `lxMusicStore` / `musicFreeStore` / `musicPlayer` 全部 `by lazy`，`onCreate` 不新增任何音乐相关语句；未进入音乐页时不会创建 `ExoPlayer`，也不会触发任何网络请求。
+- `musicStore` 首次创建时才 `AppAudioArbiter.init` 并挂 `videoHooks`；因此不点音乐页 = 音频仲裁零开销。
+- 新增音乐代码不得放进启动路径（`startTvInitialization` / `RootScreen` 首帧前逻辑），只能由页面进入时按需构造。
+
+#### 8.18.3 页签与路由
+
+- TV 页签顺序固定为 **首页 → 搜索 → 音乐 → TVBox（导入配置后）→ 我的**。`RootScreen.kt` 的 `tabRoutes` 与 `navItems` 必须同序同长，否则 `onSelectTab(i)` 索引错位、焦点落到错误页面。
+- `RootRoutes` 必须包含 `"music"`：它决定 dock 显隐与根页转场（`Motion.tabEnter/tabExit`）。
+- 手机壳不挂音乐页签；`MusicTvScreen` 在 `!LocalTvMode.current` 时直接 `onBack()` 返回，不渲染半成品手机界面。
+- 音乐页「返回」回首页（`goHome()`），不是退出 App。
+
+#### 8.18.4 音乐页焦点链（硬约束）
+
+进入页面后焦点落在第一个页签；链结构：
+
+```
+返回 ←→ [发现] ←→ [我的收藏] ←→ [最近播放] ←→ 刷新（仅「发现」）
+                          ↓
+                    榜单行（仅「发现」，整行一个焦点目标，左右换榜、确认/下键进曲目）
+                          ↓
+                      曲目列表（上下移动，首行「上」回榜单行或页签）
+                          ↓
+                      迷你播放条（上键回页签；左右在按钮间移动）
+```
+
+- 迷你播放条：`上一首 · 播放/暂停 · 下一首 · 收藏`，四个独立请求器，左右显式连接。
+- 所有节点使用共享的 `tvFocusHighlight()` + `tvRemoteClick()`；不得自造焦点环或确认键。
+- 方向规则写在 `focusProperties` 且排在焦点节点（`tvRemoteClick` / `focusable`）之前。
+- 每个 `FocusRequester` 只绑一个节点；页签与榜单行请求器提到页面级 `remember`，避免条件分支回收后重建导致目标漂移。
+- 页签 / 榜单切换后由 `focusListOnce` 一次性把焦点落到内容首行；首次进入页面不抢焦点。
+
+#### 8.18.5 数据来源现状（P1）
+
+- 「发现」：`MusicProviderHub.fetchCharts(store.enabledOnlineSources, store.cookieMap())`，仅来自已安装且启用的 `type: "music"` 插件（以及 MusicFree 脚本源的 `topLists`）；未装音乐插件时显示空态提示，不内置任何平台。
+- 「我的收藏」/「最近播放」：`musicStore.favorites` / `musicStore.recents`（本地持久化，已接入 WebDAV 同步元数据）。
+- 封面统一走 `AdaptivePosterImage`（按设备档位采样、离开组合自动取消请求）；禁止直接用 `AsyncImage` 绕开采样策略。
+- 音乐类插件不出现在通用插件管理中（`PluginStore.musicPlugins()` 单独枚举），与「小说 / 漫画 / 音乐订阅不在 TV 插件管理里显示」的既有规则一致。
+
+#### 8.18.6 音频仲裁
+
+```
+音乐播放 → AppAudioArbiter.claim(MUSIC) → videoHooks.pauseForMusicTakeover() → GlobalPlayer.pauseForOtherAudio()
+视频起播 → claim(VIDEO) → musicHooks.fadeOutAndPause()（≤180ms）
+视频退出 → fadeInAndResume() 续播音乐
+```
+
+- 唯一音频 ExoPlayer 由 `MusicPlayerController` 持有，界面不持有播放器实例。
+- 耳机拔出（`ACTION_AUDIO_BECOMING_NOISY`）立即暂停，不做外放续播。
+
+#### 8.18.7 契约测试
+
+- `TvMusicScreenContractTest`（7 条）：共享焦点组件、方向规则顺序、请求器唯一性、首焦点落在首页签、返回回首页、音乐对象惰性、封面走 `AdaptivePosterImage`。
+- `TvLayoutContractTest.tvMusicTabIsInTabRoutesAndNavItemsInSameOrder`：钉住 `tabRoutes` 字符串顺序、`RootRoutes` 含 `music`、`composable("music")` 注册、手机分支不变。
+- 当前基线：`testDebugUnitTest` **141 tests / 0 failed**。
+
+#### 8.18.8 P1 之后（待做，尚未实现）
+
+1. **P2-A 扫码登录**：网易云 / QQ / 酷狗 / 汽水四平台，复用 `LocalQrCode.kt` 与既有 TV 扫码组件。
+2. **P2-B 音乐设置页**：音源开关、`type: "music"` 订阅管理、启动自动更新。
+3. **P2-C 推荐与音效**：每日推荐 / 私人 FM（`fetchDailyRecommendations` / `fetchPersonalFM` 已就绪）、均衡器、睡眠定时。
+4. **P3（可选）**：MusicFree / LX 脚本源 UI（运行时代码已移植，界面未接）。
+
+#### 8.18.9 构建与出包
+
+```powershell
+cd F:\data\iduanjutv\iDuanJuTV\android
+.\gradlew.bat :app:compileDebugKotlin -q
+.\gradlew.bat :app:testDebugUnitTest -q
+.\gradlew.bat :app:assembleDebug -q
+Copy-Item app\build\outputs\apk\debug\app-debug.apk ..\test-builds\app-debug-p1-music-tv.apk -Force
+```
+
+- P0 包：`test-builds\app-debug-p0-music-data.apk`（38.0 MB，仅数据层）。
+- P1 包：`test-builds\app-debug-p1-music-tv.apk`（40.6 MB，含 TV 音乐页）。
+- 出测试包默认**不提交、不推送、不发布**；发布走 `v<major>.<minor>.<patch>-android` tag + `docs/releases/<tag>.md`。

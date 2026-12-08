@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -65,8 +66,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Dynamic root pages: 首页 + 我的, plus TVBox only after a TVBox config is imported. */
-private val RootRoutes = setOf("home", "tvbox", "profile", "search")
+/** Dynamic root pages: 首页 + 我的, plus TVBox only after a TVBox config is imported. TV adds 搜索 / 音乐. */
+private val RootRoutes = setOf("home", "tvbox", "profile", "search", "music")
 
 /** Lets deep rows (继续观看 · 全部) open a route without threading callbacks through every page. */
 val LocalNavigate = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -120,7 +121,9 @@ fun RootScreen(initialRoute: String? = null) {
     }
     val tabRoutes = remember(hasTvbox, isTv) {
         if (isTv) buildList {
-            add("home"); add("search"); if (hasTvbox) add("tvbox"); add("profile")
+            // TV 页签顺序：首页 → 搜索 → 音乐 → TVBox（导入配置后）→ 我的。
+            // 音乐插在 TVBox 之前：TVBox 是可选页，插入点固定，不会让既有页签索引随配置有无而漂移。
+            add("home"); add("search"); add("music"); if (hasTvbox) add("tvbox"); add("profile")
         } else if (hasTvbox) listOf("home", "tvbox", "profile") else listOf("home", "profile")
     }
     var tab by remember { mutableIntStateOf(0) }
@@ -202,6 +205,7 @@ fun RootScreen(initialRoute: String? = null) {
             buildList<Pair<String, @Composable (Boolean) -> Unit>> {
                 add("首页" to { on -> Icon(Icons.Filled.Home, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
                 if (isTv) add("搜索" to { on -> Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
+                if (isTv) add("音乐" to { on -> Icon(Icons.Filled.MusicNote, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
                 if (hasTvbox) add("TVBox" to { on -> Icon(Icons.Filled.LiveTv, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
                 add("我的" to { on -> Icon(Icons.Filled.Person, null, Modifier.size(20.dp), tint = if (on) IdjThemeColors.text else dockLabel()) })
             }
@@ -279,6 +283,12 @@ fun RootScreen(initialRoute: String? = null) {
                             )
                         }
                         composable("tvbox/config") { app.iduanju.tvbox.TVBoxConfigScreen(onBack = { nav.popBackStack() }) }
+                        composable("music") {
+                            app.iduanju.ui.music.MusicTvScreen(onBack = {
+                                // 音乐页的「返回」回首页，而不是退出 App。
+                                if (nav.currentBackStackEntry?.destination?.route == "music") goHome()
+                            })
+                        }
                         composable("search") {
                             SearchScreen(
                                 onOpenDetail = { nav.navigate(Routes.detail(it)) },

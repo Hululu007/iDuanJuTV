@@ -82,10 +82,26 @@ class TvLayoutContractTest {
         val block = TvRepo.methodBody(root, "val navItems = remember(hasTvbox, isTv)")
         val home = block.indexOf("add(\"首页\"")
         val search = block.indexOf("if (isTv) add(\"搜索\"")
+        val music = block.indexOf("if (isTv) add(\"音乐\"")
         val tvbox = block.indexOf("if (hasTvbox) add(\"TVBox\"")
         val profile = block.indexOf("add(\"我的\"")
-        assertTrue(home >= 0 && home < search && search < tvbox && tvbox < profile)
+        assertTrue(home >= 0 && home < search && search < music && music < tvbox && tvbox < profile)
         assertTrue(root.contains("target == ") && root.contains("nav.navigate(\"search\")"))
+    }
+
+    /** 音乐页签：tabRoutes 与 navItems 必须同序同长，否则 onSelectTab(i) 会索引错位、焦点落到错误页面。 */
+    @Test
+    fun tvMusicTabIsInTabRoutesAndNavItemsInSameOrder() {
+        val root = TvRepo.read("android/app/src/main/java/app/iduanju/ui/RootScreen.kt")
+        val routes = TvRepo.methodBody(root, "val tabRoutes = remember(hasTvbox, isTv)")
+        assertTrue(
+            "TV tabRoutes 顺序必须是 首页/搜索/音乐/TVBox/我的",
+            routes.contains("add(\"home\"); add(\"search\"); add(\"music\"); if (hasTvbox) add(\"tvbox\"); add(\"profile\")"),
+        )
+        assertTrue("音乐路由必须登记为根页面（决定 dock 显隐与转场）", root.contains("setOf(\"home\", \"tvbox\", \"profile\", \"search\", \"music\")"))
+        assertTrue("必须注册 music composable", root.contains("composable(\"music\")"))
+        // 手机壳不挂音乐页签：非 TV 分支保持原样。
+        assertTrue("手机端页签不受影响", routes.contains("else if (hasTvbox) listOf(\"home\", \"tvbox\", \"profile\") else listOf(\"home\", \"profile\")"))
     }
 
     @Test
