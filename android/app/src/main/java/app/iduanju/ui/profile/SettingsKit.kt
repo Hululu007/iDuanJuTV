@@ -56,6 +56,8 @@ import app.iduanju.ui.components.DSNavBar
 import app.iduanju.ui.components.pressWash
 import app.iduanju.ui.components.rowClick
 import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvFocusMount
+import app.iduanju.ui.components.rememberTvFocusLanding
 import app.iduanju.ui.components.GlassSwitch
 import app.iduanju.ui.components.GlassTextButton
 import app.iduanju.ui.components.Hairline
@@ -78,17 +80,24 @@ internal fun SubPage(
     title: String, onBack: () -> Unit, pinned: () -> Boolean, under: Boolean = true, trailing: @Composable () -> Unit = {},
     tvBackFocus: FocusRequester? = null, tvInitialFocus: FocusRequester? = null,
     tvBackUp: FocusRequester? = null, tvBackDown: FocusRequester? = null,
+    /** 页面自定义初始焦点的挂载 key；为空时沿用返回键的 key。 */
+    tvInitialFocusKey: String? = null,
     content: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
     val haze = remember { HazeState() }
     val latest by rememberUpdatedState(pinned)
     val on by remember { derivedStateOf { latest() } }
     // TV 硬规定：进入子页把初始焦点放到返回键，方向键立刻有可见焦点环（手机端不请求，行为不变）。
+    // 第 4 批：等待目标节点真正挂载后再请求，替代固定 delay(160) 盲请求（慢盒子首帧常超过 160ms）。
     val isTv = LocalTvMode.current
     val headerFocus = tvBackFocus ?: remember { FocusRequester() }
     val initialFocus = tvInitialFocus ?: headerFocus
+    val landing = rememberTvFocusLanding("settings:$title")
+    // 返回键与页面传入的初始焦点是两个不同节点：各自登记挂载 key，落点工具才能等到真正组合。
+    val initialKey = tvInitialFocusKey?.takeIf { tvInitialFocus != null } ?: "settings:back"
     LaunchedEffect(isTv) {
-        if (isTv) { delay(160); runCatching { initialFocus.requestFocus() } }
+        if (!isTv) return@LaunchedEffect
+        landing.await(initialKey, initialFocus)
     }
     if (under) Box(Modifier.fillMaxSize().background(IdjThemeColors.bg)) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 44.dp
@@ -108,7 +117,7 @@ private fun SubPageHeader(
     // The empty pointer input keeps taps on the bar from reaching the rows scrolling under it.
     Box(Modifier.fillMaxWidth().dsPinned(pinned, haze).pointerInput(Unit) {}.statusBarsPadding()) {
         DSNavBar(title, leading = {
-            val navModifier = if (tvFocus != null) Modifier.focusRequester(tvFocus).focusProperties {
+            val navModifier = if (tvFocus != null) Modifier.tvFocusMount("settings:back", tvFocus).focusRequester(tvFocus).focusProperties {
                 if (tvUp != null) up = tvUp
                 if (tvDown != null) down = tvDown
             } else Modifier
@@ -143,6 +152,7 @@ internal fun SettingsListPage(
     title: String, onBack: () -> Unit, spacing: Dp = 18.dp,
     tvBackFocus: FocusRequester? = null, tvInitialFocus: FocusRequester? = null,
     tvBackUp: FocusRequester? = null, tvBackDown: FocusRequester? = null,
+    tvInitialFocusKey: String? = null,
     tvBottomInset: Dp = 0.dp, content: LazyListScope.() -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -151,7 +161,7 @@ internal fun SettingsListPage(
     val isTv = LocalTvMode.current
     SubPage(title, onBack, { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 4 },
         tvBackFocus = tvBackFocus, tvInitialFocus = tvInitialFocus,
-        tvBackUp = tvBackUp, tvBackDown = tvBackDown) { top ->
+        tvBackUp = tvBackUp, tvBackDown = tvBackDown, tvInitialFocusKey = tvInitialFocusKey) { top ->
         LazyColumn(
             Modifier.fillMaxSize().imePadding(), list,
             PaddingValues(start = if (isTv) 24.dp else 16.dp, end = if (isTv) 24.dp else 16.dp, top = top + 12.dp, bottom = bottom + 40.dp + if (isTv) tvBottomInset else 0.dp),
@@ -185,13 +195,16 @@ internal fun RowDivider() {
 internal fun LinkRow(
     title: String, icon: ImageVector?, trailing: String? = null, sub: String? = null, tint: Color? = null,
     focusRequester: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null,
-    onTvFocus: (() -> Unit)? = null, onClick: () -> Unit,
+    onTvFocus: (() -> Unit)? = null, anchorKey: String? = null, onClick: () -> Unit,
 ) {
     val c = IdjThemeColors
     // TV（FongMi leanback 设置风格）：通栏卡片、行高 ≥56dp、正文 18sp、左右 18dp；手机保持原样。
     val isTv = LocalTvMode.current
     val tvModifier = if (isTv) Modifier.padding(horizontal = 8.dp, vertical = 4.dp).clip(CircleShape) else Modifier
     Row(Modifier.fillMaxWidth().then(tvModifier)
+        // anchorKey 只登记「已挂载」，供焦点落点工具等待节点真正组合；不影响焦点链。
+        // 必须同时有 focusRequester：登记靠的是请求器身份，没有请求器的 key 会让 await 空等。
+        .then(if (isTv && anchorKey != null && focusRequester != null) Modifier.tvFocusMount(anchorKey, focusRequester) else Modifier)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         // 方向规则必须写在 focusable 之前；rowClick → tvRemoteClick 会在内部创建焦点节点。
         .rowClick(focusUp = focusUp, focusDown = focusDown, onClick = onClick)
@@ -214,6 +227,7 @@ internal fun LinkRow(
 internal fun SwitchRow(
     title: String, icon: ImageVector?, sub: String?, on: Boolean, onChange: (Boolean) -> Unit,
     focusRequester: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null,
+    anchorKey: String? = null,
 ) {
     val c = IdjThemeColors
     val haptics = rememberHaptics()
@@ -222,6 +236,7 @@ internal fun SwitchRow(
     val isTv = LocalTvMode.current
     Row(
         Modifier.fillMaxWidth()
+            .then(if (isTv && anchorKey != null && focusRequester != null) Modifier.tvFocusMount(anchorKey, focusRequester) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             // 方向规则必须在焦点节点之前：toggleable 自带 focusable，写在其后的 focusProperties 会落空。
             .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {

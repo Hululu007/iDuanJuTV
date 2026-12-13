@@ -29,7 +29,9 @@ class TvPluginMaintenanceContractTest {
     @Test
     fun tvProfileAndPluginRowsAreReachable() {
         assertTrue("TV 首屏直接放扩展与插件", profile.contains("if (isTv) item(\"manage\", \"group\")"))
-        assertTrue(profile.contains("tvFirstFocus.requestFocus()"))
+        // 第 4 批：首焦点改为「等插件行挂载后落点」，不再 8 次 × 120ms 盲重试。
+        assertTrue(profile.contains("landing.land(listOf(\"profile:plugins\" to tvFirstFocus))"))
+        assertTrue("插件行必须登记挂载 key", profile.contains("anchorKey = \"profile:plugins\""))
         assertTrue("插件行需要回调确认已聚焦", profile.contains("onTvFocus = onPluginFocus"))
         assertTrue("已安装插件整行可聚焦", plugins.contains("focusRequester = if (isTv) req else null"))
         assertTrue(plugins.contains("focusUp = if (isTv && req != null) keyNeighbor(tvInstalledKeys"))

@@ -26,10 +26,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
@@ -78,10 +80,15 @@ fun Modifier.tvFocusHighlight(
 ): Modifier = composed {
     if (!enabled || !LocalTvMode.current) return@composed this
     val c = IdjThemeColors
-    val ring = c.accent
     // 契约 R4：聚焦填充必须与默认填充可分辨——环色对浅色填充和深色面板很难同时达标，
     // 所以聚焦时把填充翻成主题色的浅色 wash，环用配对的主题色，两条独立线索同时成立。
     val focusedFill = c.accent.copy(alpha = fillAlpha)
+    // 三层焦点环的中圈与内圈：深色主题用纯白中圈 + 深黑内圈；浅色主题反过来，
+    // 保证同一套绘制在深色页面、浅色海报、白底选中行与绿色主按钮上都可分辨。
+    val midRing = if (c.dark) Color.White else c.bg
+    val innerRing = if (c.dark) Color.Black.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.92f)
+    val accentRing = c.accent
+    val shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(radius)
     var focused by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (focused) scale else 1f, label = "tvFocusScale")
     this
@@ -95,14 +102,48 @@ fun Modifier.tvFocusHighlight(
             if (focused) drawRoundRect(focusedFill, cornerRadius = CornerRadius(radius.toPx()))
             drawContent()
             if (!focused) return@drawWithContent
-            val w = ringWidth.toPx()
-            val inset = w / 2f
-            val box = Size((size.width - w).coerceAtLeast(1f), (size.height - w).coerceAtLeast(1f))
-            val corner = CornerRadius(radius.toPx())
-            // 外圈柔光 + 内圈实线，深色页面上也能看清。
-            drawRoundRect(ring.copy(alpha = 0.22f), topLeft = Offset(inset, inset), size = box, cornerRadius = corner, style = Stroke(w * 3f))
-            drawRoundRect(ring, topLeft = Offset(inset, inset), size = box, cornerRadius = corner, style = Stroke(w))
+            drawTvFocusRing(shape, accentRing, midRing, innerRing, ringWidth.toPx())
         }
+}
+
+/**
+ * 远距离可辨的三层焦点环（绘制在内容层之上，不受内部 clip / background 遮挡）：
+ * 外圈荧光强调色光晕 + 中圈高对比实线 + 内圈分隔线。
+ * 只负责绘制，不创建焦点节点（契约 R2 / §8.14）。
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTvFocusRing(
+    shape: Shape,
+    accent: Color,
+    mid: Color,
+    inner: Color,
+    ringWidthPx: Float,
+) {
+    val outerPad = 2.dp.toPx()
+    val outerStroke = (ringWidthPx * 1.6f).coerceAtLeast(2.4.dp.toPx())
+    // createOutline 只读取 layoutDirection（形状是左右对称的圆角矩形），布局方向用默认 LTR 避免镜像偏差。
+    val ltr = androidx.compose.ui.unit.LayoutDirection.Ltr
+    val outerOutline = shape.createOutline(
+        Size(size.width + outerPad * 2f, size.height + outerPad * 2f),
+        ltr,
+        this,
+    )
+    translate(-outerPad, -outerPad) {
+        drawOutline(outerOutline, color = accent.copy(alpha = accent.alpha * 0.92f), style = Stroke(width = outerStroke))
+    }
+
+    drawOutline(shape.createOutline(size, ltr, this), color = mid, style = Stroke(width = ringWidthPx))
+
+    val innerPad = ringWidthPx * 0.8f
+    if (size.width > innerPad * 4f && size.height > innerPad * 4f) {
+        val innerOutline = shape.createOutline(
+            Size(size.width - innerPad * 2f, size.height - innerPad * 2f),
+            ltr,
+            this,
+        )
+        translate(innerPad, innerPad) {
+            drawOutline(innerOutline, color = inner, style = Stroke(width = (ringWidthPx * 0.55f).coerceAtLeast(1.2.dp.toPx())))
+        }
+    }
 }
 
 /**
@@ -138,6 +179,8 @@ fun Modifier.tvLongPressOkFavorite(
     // KeyDown 的 repeatCount：0 = 第一次按下；>0 = 系统长按后开始重复。
     var pressRepeatCount by remember { mutableStateOf(-1) }
     var longPressFired by remember { mutableStateOf(false) }
+    // 每次按下 + 释放成对记账：只有本节点处理过的 KeyUp 才吞，其余按键原样交给焦点系统。
+    val keyGuard = remember { TvKeyPressGuard() }
     this
         .focusable()
         .onKeyEvent { e ->
@@ -150,6 +193,7 @@ fun Modifier.tvLongPressOkFavorite(
                         if (e.nativeKeyEvent.repeatCount == 0) {
                             pressRepeatCount = 0
                             longPressFired = false
+                            keyGuard.onDown(e.nativeKeyEvent)
                             false
                         } else {
                             if (!longPressFired) {
@@ -169,7 +213,11 @@ fun Modifier.tvLongPressOkFavorite(
                         if (!longPressFired) latestPlay()
                         pressRepeatCount = -1
                         longPressFired = false
-                        true
+                        keyGuard.onUp(e.nativeKeyEvent)
+                        // 本节点在 KeyDown 时返回 false（不认领），KeyUp 也必须放行：
+                        // 否则同一条链上父节点（例如外层 tvRemoteClick）永远收不到配对的释放，
+                        // 它的记账会一直停在「按下中」。
+                        false
                     }
                     else -> false
                 }
@@ -202,4 +250,31 @@ fun TvActionChip(
     ) {
         Icon(icon, null, Modifier.size(size * 0.5f), tint = tint)
     }
+}
+
+/**
+ * 遥控确认键的按下 / 释放记账。
+ *
+ * 一个按键从按下到释放会被同一条修饰链上的多个 `onKeyEvent` 依次看到（高亮、业务、外层容器）。
+ * 旧做法是每个节点各用一个 280ms 时间窗去重，低端盒子掉帧时时间窗会失效（重复触发），
+ * 长按又会把一次确认变成多次激活。这里按 `(deviceId, keyCode)` 记录「本节点处理过的那次按下」，
+ * 释放时只有配对成功才返回 true（吞掉），其余按键完整交还给焦点系统，不影响方向键与其它控件。
+ */
+internal class TvKeyPressGuard {
+    private var pressed: Pair<Int, Int>? = null
+
+    /** 记下一次新的按下；[repeatCount] > 0 是系统长按重复，不覆盖原始按下。 */
+    fun onDown(event: AndroidKeyEvent) {
+        if (event.repeatCount == 0) pressed = event.deviceId to event.keyCode
+    }
+
+    /** 释放：与记录的按下配对则返回 true（本节点已处理，需吞掉 KeyUp），并清空记录。 */
+    fun onUp(event: AndroidKeyEvent): Boolean {
+        val match = pressed == (event.deviceId to event.keyCode)
+        if (match) pressed = null
+        return match
+    }
+
+    /** 是否仍有一次按下没有释放（弹层 / 页面切换时用来判断是否处于长按中）。 */
+    fun isHolding(): Boolean = pressed != null
 }

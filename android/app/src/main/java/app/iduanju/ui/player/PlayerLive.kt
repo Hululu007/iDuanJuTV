@@ -53,6 +53,7 @@ import app.iduanju.ui.components.PlainIconButton
 import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.components.tvLongPressOkFavorite
 import app.iduanju.ui.components.pressClick
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjDarkColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -320,7 +321,7 @@ private fun ChannelRow(ep: HGEpisode, number: Int, current: Boolean, starred: Bo
     val isTv = LocalTvMode.current
     val rowModifier = if (isTv) {
         // 播放器频道抽屉：与直播频道列表同一套 TV 动作——短按播放、长按收藏。
-        (if (first) Modifier.focusRequester(LocalChannelsFirstFocus.current) else Modifier)
+        (if (first) Modifier.tvFocusMount("player-panel:channels", LocalChannelsFirstFocus.current).focusRequester(LocalChannelsFirstFocus.current) else Modifier)
             .fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (current) pc.accentSoft else Color.Transparent)
             .tvFocusHighlight(radius = 12.dp).tvLongPressOkFavorite(onClick, onStar)
     } else {

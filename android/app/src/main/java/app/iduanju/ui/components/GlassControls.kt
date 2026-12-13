@@ -107,6 +107,8 @@ fun GlassButton(
     focusDown: FocusRequester? = null,
     focusLeft: FocusRequester? = null,
     focusRight: FocusRequester? = null,
+    /** 只登记「已挂载」，供 TV 焦点落点工具等待节点组合；不改变焦点链。 */
+    anchorKey: String? = null,
     /** TV 焦点带内的子按钮：只负责点击外观，不参与焦点导航（整条带才是焦点目标）。 */
     focusableInTv: Boolean = true,
     onClick: () -> Unit,
@@ -130,6 +132,7 @@ fun GlassButton(
     val bare = tone == ButtonTone.Plain || tone == ButtonTone.DangerPlain
     Row(
         modifier
+            .then(if (anchorKey != null && focusRequester != null) Modifier.tvFocusMount(anchorKey, focusRequester) else Modifier)
             // 先挂焦点请求与方向规则，再挂 pressScale 等绘制层；tvRemoteClick 内部才创建焦点节点。
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(

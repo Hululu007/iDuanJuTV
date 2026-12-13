@@ -2,7 +2,6 @@ package app.iduanju.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -34,6 +33,21 @@ fun AdaptivePosterImage(
             .crossfade(profile.animationsEnabled)
             .build()
     }
-    DisposableEffect(request) { onDispose { /* Coil painter 离开组合后取消请求并释放结果强引用。 */ } }
+    AsyncImage(request, contentDescription, modifier, contentScale = contentScale)
+}
+
+/**
+ * 小型头像 / 台标统一入口：按 [sizePx] 限宽解码，避免把原图整张进内存。
+ * 单图或少量列表（演员头像、榜单头像）使用，不做档位区分。
+ */
+@Composable
+fun SizedImage(
+    data: Any?, sizePx: Int, contentDescription: String? = null,
+    modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
+) {
+    val ctx = LocalContext.current
+    val request = remember(data, sizePx) {
+        ImageRequest.Builder(ctx).data(data).size(sizePx).crossfade(false).build()
+    }
     AsyncImage(request, contentDescription, modifier, contentScale = contentScale)
 }

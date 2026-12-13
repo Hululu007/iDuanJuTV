@@ -200,9 +200,10 @@ fun Modifier.tvRemoteClick(
     val tv = LocalTvMode.current
     val hasRules = focusUp != null || focusDown != null || focusLeft != null || focusRight != null
     if (!tv) return@composed clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    // 低端盒子主线程偶发卡顿时，同一次确认键可能连发；方向键仍由焦点系统原样处理。
-    var lastConfirmAt by remember { mutableLongStateOf(0L) }
     if (!focusable) return@composed clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    // 低端盒子主线程偶发卡顿时，同一次确认键可能连发；按「按下 / 释放」配对记账比时间窗稳，
+    // 长按也不会重复激活。方向键不进入记账，原样交给焦点系统。
+    val keyGuard = remember { TvKeyPressGuard() }
     // 方向规则写在 focusable 之前，Compose 会把它绑到这个 focusable 创建出的焦点节点上
     // （focusProperties 向下层搜索焦点节点；写在 focusable 之后就落空）。
     this
@@ -214,20 +215,24 @@ fun Modifier.tvRemoteClick(
         } else Modifier)
         .focusable(enabled = enabled)
         .onKeyEvent { event ->
-            if (enabled && event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
-                event.nativeKeyEvent.repeatCount == 0 && event.nativeKeyEvent.keyCode in setOf(
+            val native = event.nativeKeyEvent
+            if (!enabled || native.keyCode !in setOf(
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER,
                     android.view.KeyEvent.KEYCODE_ENTER,
                     android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
                     android.view.KeyEvent.KEYCODE_BUTTON_A,
-                )) {
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastConfirmAt >= 280L) {
-                    lastConfirmAt = now
+                )) return@onKeyEvent false
+            when (event.type) {
+                androidx.compose.ui.input.key.KeyEventType.KeyDown -> {
+                    // repeatCount > 0 是系统长按重复：吞掉，避免一次确认变成多次激活。
+                    if (native.repeatCount > 0) return@onKeyEvent true
+                    keyGuard.onDown(native)
                     onClick()
+                    true
                 }
-                true
-            } else false
+                androidx.compose.ui.input.key.KeyEventType.KeyUp -> keyGuard.onUp(native)
+                else -> false
+            }
         }
         .semantics { role = Role.Button }
 }

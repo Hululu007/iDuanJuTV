@@ -91,7 +91,8 @@ class TvPlayerKeyContractTest {
     @Test
     fun menuPulse_targetsFirstVisibleControl_andTvHasNoLockButton() {
         val src = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt")
-        assertTrue("MENU 脉冲请求控制项焦点", src.contains("menuControlFocus.requestFocus()"))
+        // 第 4 批：MENU 脉冲改为「等控制项挂载再请求」，目标仍是 menuControlFocus。
+        assertTrue("MENU 脉冲请求控制项焦点", src.contains("landing.await(\"player:menu\", menuControlFocus"))
         assertTrue("MENU 焦点只在 TV 播放栏生效", src.contains("tvMenuFocus = if (isTv) menuControlFocus else null"))
         val stage = TvRepo.methodBody(src, "private fun PlayerStage(")
         assertTrue("锁屏残留必须删除", !stage.contains("ui.locked"))

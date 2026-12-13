@@ -203,6 +203,7 @@ class MusicPlayerController(
                 } else {
                     stopPoller()
                     val posSec = (p.currentPosition.coerceAtLeast(0L)) / 1000.0
+                    currentTrack?.let { store.savePosition(it.id, posSec) }
                     if (kotlin.math.abs(currentTime - posSec) >= 0.05) {
                         currentTime = posSec
                         if (showFullPlayer) updateActiveLyric(posSec)
@@ -314,6 +315,7 @@ class MusicPlayerController(
     private fun startPoller() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
+            var tick = 0
             while (isActive) {
                 val p = exo
                 if (p == null || currentTrack == null || !p.isPlaying) break
@@ -321,6 +323,9 @@ class MusicPlayerController(
                 if (kotlin.math.abs(currentTime - posSec) >= 0.05) {
                     currentTime = posSec
                 }
+                // 每 ~10 秒记一次续播位置（250ms × 40）；降低存储写入频率，退出/切歌后仍可从原位置继续。
+                if (tick % 40 == 0) currentTrack?.let { store.savePosition(it.id, posSec) }
+                tick++
                 val durMs = p.duration
                 if (durMs > 1000L) {
                     val durSec = durMs / 1000.0
@@ -328,7 +333,7 @@ class MusicPlayerController(
                         duration = durSec
                     }
                 }
-                if (showFullPlayer) updateActiveLyric(posSec)
+                updateActiveLyric(posSec)
                 maybePreResolveNext(posSec)
                 delay(250)
             }
@@ -373,6 +378,17 @@ class MusicPlayerController(
     fun updatePlaybackRate(rate: Float) {
         playbackRate = rate.coerceIn(0.5f, 2.0f)
         exo?.playbackParameters = PlaybackParameters(playbackRate)
+    }
+
+    /** 列表循环 → 单曲循环 → 随机播放。 */
+    fun cyclePlayMode(): MusicPlayMode {
+        playMode = playMode.next
+        return playMode
+    }
+
+    /** 一次性提示由 UI 计时清除，避免迷你条长期显示旧状态。 */
+    fun clearStatusMessage() {
+        statusMessage = null
     }
 
     fun nextTrack(userInitiated: Boolean = true) {
@@ -663,6 +679,7 @@ class MusicPlayerController(
         val autoFallback = store.settings.autoFallback
         val lrclibEnabled = store.settings.lrclibEnabled
         val preferredQuality = store.settings.preferredQuality
+        val resumeSec = store.positionFor(track.id)
 
         activeLoadJob = scope.launch {
             val lrcJob = launch {
@@ -689,7 +706,7 @@ class MusicPlayerController(
             }
 
             if (resolved != null) {
-                loadResolved(resolved, track)
+                loadResolved(resolved, track, seekSec = resumeSec)
                 if (!resolved.isCached && !resolved.url.startsWith("file://") && resolved.entitlement == MusicEntitlement.FULL) {
                     backgroundCacheIfEligible(resolved.url, resolved.headers, track)
                 }
@@ -817,6 +834,7 @@ class MusicPlayerController(
     }
 
     private fun handleTrackEnded() {
+        currentTrack?.let { store.savePosition(it.id, 0.0) }
         if (playMode == MusicPlayMode.LOOP_ONE) {
             seekTo(0.0)
             exo?.play()
@@ -875,6 +893,8 @@ class MusicPlayerController(
     }
 
     private fun backgroundCacheIfEligible(url: String, headers: Map<String, String>, track: MusicTrack) {
+        // 「仅 Wi-Fi 缓存」必须真正生效：计量网络下不后台下载整首。
+        if (store.settings.wifiOnlyCache && isMeteredNetwork()) return
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val b = Request.Builder().url(url)
@@ -892,4 +912,11 @@ class MusicPlayerController(
             }
         }
     }
+
+    /** 当前活动网络是否计费（移动网络 / 热点）。查不到时按计费处理，避免偷跑流量。 */
+    private fun isMeteredNetwork(): Boolean = runCatching {
+        val cm = appCtx.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
+        !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(true)
 }

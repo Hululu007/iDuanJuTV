@@ -24,8 +24,10 @@ class TvFocusContractTest {
     @Test
     fun r1_ringDrawnOnFocus() {
         val body = TvRepo.methodBody(support, "fun Modifier.tvFocusHighlight")
-        assertTrue("必须有描边环", body.contains("style = Stroke("))
-        assertTrue("环必须画在内容之上（drawContent 之后）", body.indexOf("drawContent()") < body.lastIndexOf("drawRoundRect(ring"))
+        assertTrue("必须有描边环", body.contains("drawTvFocusRing("))
+        val ring = TvRepo.methodBody(support, "private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTvFocusRing")
+        assertTrue("环必须用 Stroke 描边", ring.contains("style = Stroke("))
+        assertTrue("环必须画在内容之上（drawContent 之后）", body.indexOf("drawContent()") < body.lastIndexOf("drawTvFocusRing("))
     }
 
     @Test
@@ -60,6 +62,33 @@ class TvFocusContractTest {
     fun highlightDoesNotCreateSecondFocusTarget() {
         val body = TvRepo.methodBody(support, "fun Modifier.tvFocusHighlight")
         assertTrue("焦点高亮只能观察焦点，不能再创建第二个焦点节点", !body.contains("focusTarget()"))
+    }
+
+    @Test
+    fun r5_threeLayerRing() {
+        // 远距离可辨的三层环：外圈强调色光晕 + 中圈高对比实线 + 内圈分隔线。
+        val ring = TvRepo.methodBody(support, "private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTvFocusRing")
+        assertTrue("外圈必须用主题强调色描边", ring.contains("accent.copy(alpha"))
+        assertTrue("中圈必须用高对比实线", ring.contains("color = mid"))
+        assertTrue("内圈必须有分隔线", ring.contains("color = inner"))
+        val body = TvRepo.methodBody(support, "fun Modifier.tvFocusHighlight")
+        assertTrue("焦点环必须由三层绘制函数统一画", body.contains("drawTvFocusRing("))
+        assertTrue("中圈 / 内圈颜色必须按主题明暗切换", body.contains("if (c.dark) Color.White else c.bg"))
+    }
+
+    @Test
+    fun r6_confirmKeyPressReleasePairing() {
+        // 确认键按「按下 / 释放」配对记账：长按重复不再重复激活，释放只吞自己处理过的那一次。
+        val guard = TvRepo.methodBody(support, "internal class TvKeyPressGuard")
+        assertTrue("记账键必须包含 deviceId 与 keyCode", guard.contains("event.deviceId to event.keyCode"))
+        assertTrue("长按重复不得覆盖原始按下", guard.contains("if (event.repeatCount == 0)"))
+        assertTrue("释放必须与按下配对后才返回 true", guard.contains("val match = pressed ==") && guard.contains("return match"))
+        val click = TvRepo.methodBody(designKit, "fun Modifier.tvRemoteClick")
+        assertTrue("确认键激活必须走配对记账", click.contains("TvKeyPressGuard()") && click.contains("keyGuard.onDown(native)"))
+        assertTrue("长按重复必须被吞掉", click.contains("if (native.repeatCount > 0) return@onKeyEvent true"))
+        assertTrue("旧的时间窗去重必须移除（低端盒子掉帧会失效）", !click.contains("lastConfirmAt"))
+        val favorite = TvRepo.methodBody(support, "fun Modifier.tvLongPressOkFavorite")
+        assertTrue("直播长按收藏的 KeyUp 也必须按配对结果吞键", favorite.contains("keyGuard.onUp(e.nativeKeyEvent)"))
     }
 
     @Test

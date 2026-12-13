@@ -1066,6 +1066,20 @@ class MusicStore(private val ctx: Context) {
         }
     }
 
+    /** 单曲续播位置（秒）。只存浮点数，条目极小；<3s 视为从头开始。 */
+    private val positionPrefs by lazy { ctx.getSharedPreferences("stv.music.positions", Context.MODE_PRIVATE) }
+
+    fun positionFor(trackId: String): Double =
+        runCatching { positionPrefs.getFloat("p:$trackId", 0f).toDouble() }.getOrDefault(0.0)
+
+    fun savePosition(trackId: String, seconds: Double) {
+        runCatching {
+            if (trackId.isBlank()) return
+            if (seconds < 3.0) positionPrefs.edit().remove("p:$trackId").apply()
+            else positionPrefs.edit().putFloat("p:$trackId", seconds.toFloat()).apply()
+        }
+    }
+
     /** Writes cached audio bytes + runs LRU eviction off the UI thread; only updates Compose counters on Main. */
     fun cacheAudioBytesOffMain(bytes: ByteArray, track: MusicTrack, sourceUrl: String? = null) {
         if (bytes.size < 16_000) return

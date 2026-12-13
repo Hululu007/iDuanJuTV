@@ -151,11 +151,14 @@ fun SearchScreen(
     }
     val uiScope = rememberCoroutineScope()
 
+    // 第 4 批：等输入框挂载再请求；电视上不弹软键盘（走遥控 / 扫码输入）。
+    val landing = rememberTvFocusLanding("search")
+    val tvSearch = LocalTvMode.current
     LaunchedEffect(Unit) {
         if (initialQuery.isBlank() && !vm.started) {
             vm.started = true
-            delay(80)
-            runCatching { focusRequester.requestFocus(); keyboard?.show() }
+            val ok = landing.await("search:input", focusRequester, timeoutMs = 800)
+            if (ok && !tvSearch) runCatching { keyboard?.show() }
         }
         if (hot.isEmpty()) loadHot()
     }
@@ -420,7 +423,7 @@ fun SearchScreen(
                             cursorBrush = SolidColor(c.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { submit() }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "搜索" },
+                            modifier = Modifier.fillMaxWidth().tvFocusMount("search:input", focusRequester).focusRequester(focusRequester).semantics { contentDescription = "搜索" },
                         )
                     }
                     if (query.isNotEmpty()) PlainIconButton(Icons.Filled.Cancel, "清除", tint = c.secondary, iconSize = 18.dp) { clearQuery() }

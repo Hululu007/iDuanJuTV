@@ -136,12 +136,11 @@ fun SiteVerifyHostOverlay() {
     val doneFocus = remember(req) { FocusRequester() }
     // 电视端对话框是独立窗口：挂载后主动把焦点落到「完成」，只作用于本对话框，
     // 关闭后焦点回到原来的页面节点，不动全局焦点链。
+    // 第 4 批：等节点真正挂载再请求，不再 8 次 × 120ms 盲重试。
+    val landing = rememberTvFocusLanding("site-verify")
     LaunchedEffect(req) {
         if (!isTv) return@LaunchedEffect
-        repeat(8) {
-            kotlinx.coroutines.delay(120)
-            if (runCatching { doneFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-        }
+        landing.await("site-verify:done", doneFocus)
     }
 
     fun completeWithCurrentCookies() {
@@ -193,7 +192,7 @@ fun SiteVerifyHostOverlay() {
                 )
                 GlassTextButton(
                     "完成", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = if (isTv) Modifier.focusRequester(doneFocus) else Modifier,
+                    modifier = if (isTv) Modifier.tvFocusMount("site-verify:done", doneFocus).focusRequester(doneFocus) else Modifier,
                 ) { completeWithCurrentCookies() }
             }
             Hairline()

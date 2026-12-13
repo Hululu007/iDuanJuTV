@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,8 @@ import app.iduanju.ui.components.AdaptivePosterImage
 import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.GlassToast
 import app.iduanju.ui.components.LocalTvMode
+import app.iduanju.ui.components.rememberTvFocusLanding
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.components.dsCard
 import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.components.tvRemoteClick
@@ -85,6 +88,7 @@ import kotlinx.coroutines.launch
  */
 private enum class MusicTab(val label: String, val icon: ImageVector) {
     Discover("发现", Icons.Filled.MusicNote),
+    Playlists("歌单", Icons.Filled.LibraryMusic),
     Favorites("我的收藏", Icons.Filled.Favorite),
     Recents("最近播放", Icons.Filled.History),
 }
@@ -154,6 +158,12 @@ fun MusicTvScreen(onBack: () -> Unit) {
     val miniPrevFocus = remember { FocusRequester() }
     val miniNextFocus = remember { FocusRequester() }
     val miniFavFocus = remember { FocusRequester() }
+    val miniModeFocus = remember { FocusRequester() }
+    val miniLyricsFocus = remember { FocusRequester() }
+    var showLyrics by remember { mutableStateOf(false) }
+    // 「歌单」页签当前选中的歌单。
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    val playlistRowFocus = remember { FocusRequester() }
     // 设置页入口：放在顶部栏「音乐」标题右侧，不占页签行的搜索位置。
     // TV 版不设「刷新榜单」按钮：进页面/切页签会自动加载，避免多一个无意义焦点。
     val settingsFocus = remember { FocusRequester() }
@@ -179,7 +189,7 @@ fun MusicTvScreen(onBack: () -> Unit) {
     // 当前页签曲目列表的请求器：列表重建（切页签 / 换榜单 / 换搜索词）时首行要重新绑定，所以每份列表一个。
     val rowRequests = remember { mutableStateMapOf<String, FocusRequester>() }
     // 「发现」的列表身份要包含「当前在看推荐还是榜单」，否则每日推荐与榜单会共用同一个首行请求器。
-    val listKey = "${tab.name}|${selectedChartId.orEmpty()}|${searchQuery}|${dailyTracks.size}"
+    val listKey = "${tab.name}|${selectedChartId.orEmpty()}|${selectedPlaylistId.orEmpty()}|${searchQuery}|${dailyTracks.size}"
     val listFocus = rowRequests.getOrPut(listKey) { FocusRequester() }
 
     fun submitSearch(raw: String) {
@@ -228,12 +238,14 @@ fun MusicTvScreen(onBack: () -> Unit) {
     // 音源设置 / 音乐订阅（P2-B）：独立对话框，焦点只在对话框内部串联，不改页面焦点链。
     if (showSettings) MusicTvSettingsDialog(onDismiss = { showSettings = false })
 
+    // 歌词面板：独立对话框，不参与页面焦点链。
+    if (showLyrics) MusicLyricsDialog(player) { showLyrics = false }
+
     // 进入页面：焦点落到「发现」页签（不是返回键——音乐页是根页签，返回键只用于回首页）。
+    // 第 4 批：等页签节点挂载再请求，替代 6 次 × 120ms 盲重试。
+    val landing = rememberTvFocusLanding("music")
     LaunchedEffect(Unit) {
-        repeat(6) {
-            kotlinx.coroutines.delay(120)
-            if (runCatching { tabFocus[0].requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        landing.await("music:tab0", tabFocus[0])
     }
 
     fun currentTracks(): List<MusicTrack> = when (tab) {
@@ -241,8 +253,19 @@ fun MusicTvScreen(onBack: () -> Unit) {
         MusicTab.Discover -> searchResults
             ?: dailyTracks.takeIf { it.isNotEmpty() }
             ?: charts.firstOrNull { it.id == selectedChartId }?.tracks.orEmpty()
+        MusicTab.Playlists -> store.playlists.firstOrNull { it.id == selectedPlaylistId }?.tracks.orEmpty()
         MusicTab.Favorites -> store.favorites
         MusicTab.Recents -> store.recents
+    }
+
+    // 进入「歌单」时默认选中第一个，避免空页。
+    LaunchedEffect(tab, store.playlists.size) {
+        if (tab == MusicTab.Playlists) {
+            val current = selectedPlaylistId
+            if (current == null || store.playlists.none { it.id == current }) {
+                selectedPlaylistId = store.playlists.firstOrNull()?.id
+            }
+        }
     }
 
     fun playTrack(track: MusicTrack) {
@@ -292,6 +315,7 @@ fun MusicTvScreen(onBack: () -> Unit) {
                 val on = t == tab
                 Row(
                     Modifier.height(44.dp)
+                        .tvFocusMount(if (i == 0) "music:tab0" else "music:tab$i", tabFocus[i])
                         .focusRequester(tabFocus[i])
                         .focusProperties {
                             left = if (i > 0) tabFocus[i - 1] else backFocus
@@ -508,6 +532,67 @@ fun MusicTvScreen(onBack: () -> Unit) {
             }
         }
 
+        // ── 歌单选择行（仅「歌单」）：整行一个焦点目标，左右换歌单，OK 播放第一首 ──
+        if (tab == MusicTab.Playlists && store.playlists.isNotEmpty()) {
+            val idx = store.playlists.indexOfFirst { it.id == selectedPlaylistId }.coerceAtLeast(0)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("歌单", color = c.secondary, fontSize = 13.sp)
+                Spacer(Modifier.width(12.dp))
+                Row(
+                    Modifier.weight(1f, fill = false)
+                        .focusRequester(playlistRowFocus)
+                        .focusProperties {
+                            left = searchFocus
+                            up = searchFocus
+                            down = listFocus
+                        }
+                        .onPreviewKeyEvent { e ->
+                            if (e.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                            when (e.nativeKeyEvent.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    val next = (idx - 1 + store.playlists.size) % store.playlists.size
+                                    selectedPlaylistId = store.playlists[next].id
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    val next = (idx + 1) % store.playlists.size
+                                    selectedPlaylistId = store.playlists[next].id
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .clip(RoundedCornerShape(10.dp))
+                        .tvFocusHighlight(radius = 10.dp)
+                        .tvRemoteClick(onClick = {
+                            val pl = store.playlists.getOrNull(idx) ?: return@tvRemoteClick
+                            pl.tracks.firstOrNull()?.let { playTrack(it) }
+                                ?: GlassToast.show("这个歌单还没有歌曲", long = true)
+                        })
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        store.playlists.getOrNull(idx)?.name.orEmpty(),
+                        color = c.text,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${store.playlists[idx].tracks.size} 首 · ${idx + 1}/${store.playlists.size}",
+                        color = c.secondary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
         // ── 内容区 ──
         val tracks = currentTracks()
         val listState = rememberLazyListState()
@@ -516,13 +601,7 @@ fun MusicTvScreen(onBack: () -> Unit) {
         // 页签 / 榜单切换后把焦点落到内容首行（进入页面的首次不抢焦点）。
         LaunchedEffect(listKey, tracks.size, focusListOnce) {
             if (!focusListOnce || tracks.isEmpty()) return@LaunchedEffect
-            repeat(6) {
-                kotlinx.coroutines.delay(80)
-                if (runCatching { listFocus.requestFocus() }.getOrDefault(false)) {
-                    focusListOnce = false
-                    return@LaunchedEffect
-                }
-            }
+            landing.await("music:list", listFocus, timeoutMs = 600)
             focusListOnce = false
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -533,9 +612,12 @@ fun MusicTvScreen(onBack: () -> Unit) {
                     CenterHint(searchError.orEmpty())
                 tab == MusicTab.Discover && error != null && charts.isEmpty() ->
                     CenterHint("${error}\n请确认已安装并启用音乐类 idj1 插件")
+                tab == MusicTab.Playlists && store.playlists.isEmpty() ->
+                    CenterHint("还没有歌单\n可在手机端创建，或通过云端歌单同步")
                 tracks.isEmpty() -> CenterHint(
                     when (tab) {
                         MusicTab.Discover -> if (searchQuery.isBlank()) "该榜单暂无曲目" else "没有搜到「$searchQuery」"
+                        MusicTab.Playlists -> "这个歌单还没有歌曲"
                         MusicTab.Favorites -> "还没有收藏歌曲\n在播放条上按「收藏」即可加入"
                         MusicTab.Recents -> "还没有播放记录"
                     },
@@ -546,8 +628,8 @@ fun MusicTvScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(tracks, key = { it.id }) { track ->
-                        val index = tracks.indexOf(track)
+                    // P1：用下标直接遍历，避免每项都 indexOf 造成 O(n²) 扫描。
+                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
                         TrackRow(
                             track = track,
                             playing = player.currentTrack?.id == track.id,
@@ -574,6 +656,8 @@ fun MusicTvScreen(onBack: () -> Unit) {
             prevFocus = miniPrevFocus,
             nextFocus = miniNextFocus,
             favFocus = miniFavFocus,
+            modeFocus = miniModeFocus,
+            lyricsFocus = miniLyricsFocus,
             tabUp = tabFocus[tabFocus.lastIndex],
             onToggleFavorite = {
                 player.currentTrack?.let { t ->
@@ -581,7 +665,78 @@ fun MusicTvScreen(onBack: () -> Unit) {
                     GlassToast.show(if (store.isFavorite(t)) "已收藏" else "已取消收藏")
                 }
             },
+            onCycleMode = {
+                val m = player.cyclePlayMode()
+                GlassToast.show("播放模式：${modeLabel(m)}")
+            },
+            onOpenLyrics = { showLyrics = true },
         )
+    }
+}
+
+/** 歌词面板：当前行高亮 + 自动滚动。纯展示，不接管页面焦点。 */
+@Composable
+private fun MusicLyricsDialog(player: app.iduanju.music.MusicPlayerController, onDismiss: () -> Unit) {
+    val c = IdjThemeColors
+    val listState = rememberLazyListState()
+    val lyricsCloseFocus = remember { FocusRequester() }
+    val lines = player.lyrics
+    LaunchedEffect(player.activeLyricIndex, lines.size) {
+        if (lines.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(player.activeLyricIndex.coerceIn(0, lines.lastIndex)) }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { lyricsCloseFocus.requestFocus() } }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xF0121418)).padding(horizontal = 40.dp, vertical = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("歌词", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        player.currentTrack?.let { "${it.title} · ${it.primaryArtistName}" } ?: "未在播放",
+                        color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier.height(40.dp).focusRequester(lyricsCloseFocus)
+                        .clip(RoundedCornerShape(20.dp))
+                        .tvFocusHighlight(radius = 20.dp)
+                        .tvRemoteClick(onClick = onDismiss)
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("关闭", color = c.text, fontSize = 15.sp) }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (lines.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (player.currentTrack == null) "未在播放" else "暂无歌词",
+                        color = c.secondary, fontSize = 17.sp,
+                    )
+                }
+            } else {
+                val current = player.activeLyricIndex
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(lines.size) { i ->
+                        val line = lines[i]
+                        Column {
+                            Text(
+                                line.text.ifBlank { " " },
+                                color = if (i == current) c.accent else c.text.copy(alpha = 0.72f),
+                                fontSize = if (i == current) 20.sp else 17.sp,
+                                fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal,
+                                lineHeight = 28.sp,
+                            )
+                            line.translation?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, color = c.secondary, fontSize = 14.sp, lineHeight = 22.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -637,6 +792,7 @@ private fun TrackRow(
     val c = IdjThemeColors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .then(if (focusRequester != null) Modifier.tvFocusMount("music:list", focusRequester) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             // 方向规则写在 focusable 之前：tvRemoteClick 内部会创建焦点节点。
             .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {
@@ -698,50 +854,117 @@ private fun MiniBar(
     prevFocus: FocusRequester,
     nextFocus: FocusRequester,
     favFocus: FocusRequester,
+    modeFocus: FocusRequester,
+    lyricsFocus: FocusRequester,
     tabUp: FocusRequester,
     onToggleFavorite: () -> Unit,
+    onCycleMode: () -> Unit,
+    onOpenLyrics: () -> Unit,
 ) {
     val c = IdjThemeColors
     val track = player.currentTrack
-    Row(
+    // 一次性状态提示 5 秒后自动清除，恢复显示歌手/时长。
+    val status = player.statusMessage
+    LaunchedEffect(status) {
+        if (status != null) {
+            kotlinx.coroutines.delay(5_000)
+            if (player.statusMessage == status) player.clearStatusMessage()
+        }
+    }
+    Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)
             .dsCard(16.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(c.card),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (track != null && track.coverURL.isNotBlank()) {
-                AdaptivePosterImage(track.coverURL, null, Modifier.fillMaxSize())
-            } else {
-                Icon(Icons.Filled.MusicNote, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(c.card),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (track != null && track.coverURL.isNotBlank()) {
+                    AdaptivePosterImage(track.coverURL, null, Modifier.fillMaxSize())
+                } else {
+                    Icon(Icons.Filled.MusicNote, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+                }
             }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track?.title ?: "未在播放",
+                    color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    when {
+                        track == null -> "从列表中选择一首歌"
+                        player.isLoading -> "正在解析音源…"
+                        player.statusMessage != null -> player.statusMessage!!
+                        else -> "${track.primaryArtistName} · ${track.formattedDuration}"
+                    },
+                    color = if (player.statusMessage != null) c.accent else c.secondary,
+                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            MiniButton(Icons.Filled.SkipPrevious, "上一首", prevFocus, playFocus, null) { player.previousTrack() }
+            MiniButton(
+                if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (player.isPlaying) "暂停" else "播放",
+                playFocus, nextFocus, tabUp,
+            ) { if (track != null) player.togglePlayPause() }
+            MiniButton(Icons.Filled.SkipNext, "下一首", nextFocus, favFocus, null) { player.nextTrack() }
+            MiniButton(if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "收藏", favFocus, modeFocus, null, onToggleFavorite)
+            MiniChip(modeLabel(player.playMode), "播放模式", modeFocus, favFocus, lyricsFocus, null, onCycleMode)
+            MiniChip("歌词", "歌词", lyricsFocus, modeFocus, null, null, onOpenLyrics)
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                track?.title ?: "未在播放",
-                color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                when {
-                    track == null -> "从列表中选择一首歌"
-                    player.isLoading -> "正在解析音源…"
-                    else -> "${track.primaryArtistName} · ${track.formattedDuration}"
-                },
-                color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        // 进度条：只读展示（拖动仍交给播放器页/媒体键，避免与 TV 焦点链冲突）。
+        val ratio = if (player.duration > 0.5) (player.currentTime / player.duration).coerceIn(0.0, 1.0) else 0.0
+        Box(
+            Modifier.fillMaxWidth().padding(top = 8.dp).height(3.dp)
+                .clip(RoundedCornerShape(2.dp)).background(c.card),
+        ) {
+            Box(Modifier.fillMaxWidth(ratio.toFloat()).fillMaxHeight().background(c.accent))
         }
-        MiniButton(Icons.Filled.SkipPrevious, "上一首", prevFocus, playFocus, null) { player.previousTrack() }
-        MiniButton(
-            if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            if (player.isPlaying) "暂停" else "播放",
-            playFocus, nextFocus, tabUp,
-        ) { if (track != null) player.togglePlayPause() }
-        MiniButton(Icons.Filled.SkipNext, "下一首", nextFocus, favFocus, null) { player.nextTrack() }
-        MiniButton(if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "收藏", favFocus, null, null, onToggleFavorite)
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(fmtClockSec(player.currentTime), color = c.secondary, fontSize = 11.sp)
+            Text(fmtClockSec(player.duration), color = c.secondary, fontSize = 11.sp)
+        }
     }
+}
+
+private fun modeLabel(mode: app.iduanju.music.MusicPlayMode): String = when (mode) {
+    app.iduanju.music.MusicPlayMode.LOOP_ALL -> "列表循环"
+    app.iduanju.music.MusicPlayMode.LOOP_ONE -> "单曲循环"
+    app.iduanju.music.MusicPlayMode.SHUFFLE -> "随机"
+}
+
+private fun fmtClockSec(sec: Double): String {
+    val total = sec.toInt().coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+@Composable
+private fun MiniChip(
+    label: String,
+    desc: String,
+    focus: FocusRequester,
+    left: FocusRequester?,
+    right: FocusRequester?,
+    up: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    val c = IdjThemeColors
+    Box(
+        Modifier.height(36.dp).padding(horizontal = 3.dp)
+            .focusRequester(focus)
+            .focusProperties {
+                left?.let { this.left = it }
+                right?.let { this.right = it }
+                up?.let { this.up = it }
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .tvFocusHighlight(radius = 18.dp)
+            .tvRemoteClick(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = c.text, fontSize = 12.sp, maxLines = 1, modifier = Modifier.semantics { role = Role.Button }) }
 }
 
 @Composable
@@ -781,6 +1004,7 @@ private fun MiniButton(
 @Composable
 private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
     val c = IdjThemeColors
+    val isTv = LocalTvMode.current
     val ia = IdjApp.instance
     val store = remember { ia.musicStore }
     val player = remember { ia.musicPlayer }
@@ -792,6 +1016,9 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
     var lastResult by remember { mutableStateOf<String?>(null) }
     var loginPluginId by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var nasQr by remember { mutableStateOf<QrImportServer?>(null) }
+    var nasNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var nasDelete by remember { mutableStateOf<app.iduanju.music.MusicNASConfig?>(null) }
 
     val closeFocus = remember { FocusRequester() }
     val autoUpdateFocus = remember { FocusRequester() }
@@ -799,11 +1026,10 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
     val addSubFocus = remember { FocusRequester() }
 
     // 进入对话框焦点落到「关闭」，方向键立刻有可见焦点环。
+    // 第 4 批：挂载等待，不再 6 次 × 100ms 盲重试。
+    val landing = rememberTvFocusLanding("music-settings")
     LaunchedEffect(Unit) {
-        repeat(6) {
-            kotlinx.coroutines.delay(100)
-            if (runCatching { closeFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        landing.await("music-settings:close", closeFocus)
     }
 
     fun runCheck() {
@@ -835,6 +1061,7 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier.height(40.dp)
+                        .tvFocusMount("music-settings:close", closeFocus)
                         .focusRequester(closeFocus)
                         .focusProperties { down = autoUpdateFocus }
                         .clip(RoundedCornerShape(20.dp))
@@ -907,7 +1134,8 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
                     }
                 }
 
-                // ── 已安装音乐插件 ──
+                // ── 已安装音乐插件（TV 不提供账号扫码登录，账号由手机端同步）──
+                if (!isTv) {
                 val installed = plugins.musicPlugins()
                 Group("音乐账号", footer = "按 OK 进入扫码登录（插件声明了 authQrStart/authQrPoll 时）；扫码由手机官方 App 完成。") {
                     if (installed.isEmpty()) {
@@ -928,10 +1156,128 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
                         }
                     }
                 }
+                }
+
+                // ── 音质：影响后续解析；正在播放时立即换源（保持进度）──
+                Group("播放音质", footer = "优先音质越高越吃带宽；弱网盒子建议 320k。切换时保持当前进度。") {
+                    MusicAudioQuality.entries.forEach { q ->
+                        val on = store.settings.preferredQuality == q
+                        LinkRow(
+                            q.label,
+                            null,
+                            trailing = if (on) "使用中" else q.shortBadge,
+                            sub = q.detail,
+                            tint = if (on) c.accent else null,
+                            onClick = {
+                                store.updateSettings { it.copy(preferredQualityId = q.id) }
+                                if (player.currentTrack != null) runCatching { player.switchQuality(q) }
+                                lastResult = "音质：${q.label}"
+                            },
+                        )
+                    }
+                }
+
+                // ── 音源开关 ──
+                Group("音源开关", footer = "关闭的音源不参与榜单、搜索与自动换源；已登录账号保留。") {
+                    val prefs = store.sourcePrefs
+                    if (prefs.isEmpty()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Text("还没有音源，请先添加音乐订阅", color = c.secondary, fontSize = 14.sp)
+                        }
+                    } else {
+                        prefs.forEach { pref ->
+                            SwitchRow(
+                                "${pref.kind.fullName}${if (store.isSourceLoggedIn(pref.kind)) "（已登录）" else ""}",
+                                null,
+                                pref.id,
+                                pref.enabled,
+                                { on -> store.setSourceEnabled(pref.id, on) },
+                            )
+                        }
+                    }
+                }
+
+                // ── 播放与歌词 ──
+                Group("播放与歌词") {
+                    SwitchRow(
+                        "自动换源",
+                        null,
+                        "主源失败或只返回试听片段时，自动尝试其它已启用音源。",
+                        store.settings.autoFallback,
+                        { on -> store.updateSettings { it.copy(autoFallback = on) } },
+                    )
+                    SwitchRow(
+                        "LRCLIB 歌词",
+                        null,
+                        "关闭后只用插件 / NAS 自带歌词。",
+                        store.settings.lrclibEnabled,
+                        { on -> store.updateSettings { it.copy(lrclibEnabled = on) } },
+                    )
+                    SwitchRow(
+                        "仅 Wi-Fi 缓存",
+                        null,
+                        "开启后移动网络不后台缓存整首歌。",
+                        store.settings.wifiOnlyCache,
+                        { on -> store.updateSettings { it.copy(wifiOnlyCache = on) } },
+                    )
+                }
+
+                // ── 缓存 ──
+                Group("离线缓存", footer = "播放完整版后自动缓存；按 LRU 淘汰。") {
+                    LinkRow(
+                        "已缓存 ${store.cachedCount} 首",
+                        null,
+                        trailing = store.formattedCacheSize,
+                        onClick = { store.refreshCacheStats() },
+                    )
+                    LinkRow(
+                        "清理缓存",
+                        null,
+                        sub = "删除全部已缓存音频",
+                        onClick = {
+                            store.clearCache()
+                            lastResult = "缓存已清理"
+                        },
+                    )
+                }
+
+                // ── NAS 音乐（扫码添加，避免电视上输入地址）──
+                Group("NAS 音乐", footer = "手机扫码推送 JSON：{\"name\":\"…\",\"kind\":\"navidrome\",\"url\":\"https://…\",\"user\":\"…\",\"pass\":\"…\"}") {
+                    LinkRow(
+                        "添加 NAS / OpenSubsonic",
+                        Icons.Filled.QrCodeScanner,
+                        sub = "手机扫码推送配置，推送后自动导入",
+                        onClick = { nasQr = QrImportServer(title = "添加 NAS 音乐", hint = "手机推送 JSON 配置；推送后自动导入。", textPlaceholder = "{\"name\":\"…\",\"kind\":\"navidrome\",\"url\":\"https://…\"}", rows = 4) },
+                    )
+                    if (store.nasConfigs.isEmpty()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Text("还没有 NAS 音乐配置", color = c.secondary, fontSize = 14.sp)
+                        }
+                    } else {
+                        store.nasConfigs.forEach { cfg ->
+                            LinkRow(
+                                cfg.name.ifBlank { cfg.serverURL },
+                                Icons.Filled.LibraryMusic,
+                                trailing = if (cfg.enabled) cfg.kind.label else "已停用",
+                                sub = cfg.serverURL,
+                                onClick = { nasDelete = cfg },
+                            )
+                        }
+                    }
+                }
 
                 // ── 音效（均衡器）与睡眠定时 ──
                 val fx = player.fxStore
                 Group("音效", footer = "关闭均衡器时输出原始直通；开启后按所选预设做 10 段 DSP。") {
+                    player.signalPath?.let { sp ->
+                        LinkRow(
+                            "当前输出",
+                            null,
+                            trailing = if (sp.isLossless) "无损" else "有损",
+                            sub = "${sp.sourceStage} · ${sp.decodeStage} · ${sp.processingStage} · ${sp.outputStage}",
+                            onClick = { },
+                        )
+                    }
                     SwitchRow(
                         "均衡器",
                         Icons.Filled.Settings,
@@ -1012,6 +1358,54 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
         )
     }
 
+    // NAS 扫码添加：手机推送 JSON 后自动导入并关闭窗口。
+    nasQr?.let { server ->
+        QrImportDialog(
+            server = server,
+            notice = nasNotice,
+            onPush = { raw ->
+                val text = raw.trim()
+                val parsed = runCatching {
+                    val o = org.json.JSONObject(text)
+                    val url = o.optString("url").trim()
+                    if (!url.startsWith("http")) error("缺少合法的 url")
+                    val kind = app.iduanju.music.MusicSourceKind.fromId(o.optString("kind"))
+                    app.iduanju.music.MusicNASConfig(
+                        id = "nas-${System.currentTimeMillis()}",
+                        kindId = (if (kind.isNAS) kind else app.iduanju.music.MusicSourceKind.NAVIDROME).id,
+                        name = o.optString("name").ifBlank { "NAS 音乐" },
+                        serverURL = url,
+                        username = o.optString("user").ifBlank { o.optString("username") },
+                        passwordOrToken = o.optString("pass").ifBlank { o.optString("password") },
+                    )
+                }
+                parsed.fold(
+                    onSuccess = { cfg ->
+                        store.saveNAS(cfg)
+                        nasQr = null
+                        nasNotice = null
+                        lastResult = "已添加 NAS：${cfg.name}"
+                    },
+                    onFailure = { e -> nasNotice = ("配置格式错误：${e.message}") to true },
+                )
+            },
+            onDismiss = { nasQr = null; nasNotice = null },
+        )
+    }
+
+    nasDelete?.let { cfg ->
+        TvDialog(
+            "删除 NAS「${cfg.name}」？",
+            "删除",
+            onConfirm = {
+                store.deleteNAS(cfg.id)
+                nasDelete = null
+                lastResult = "已删除 NAS：${cfg.name}"
+            },
+            onDismiss = { nasDelete = null },
+        ) { }
+    }
+
     confirmRemove?.let { (name, url) ->
         TvDialog(
             "移除订阅「$name」？",
@@ -1026,7 +1420,7 @@ private fun MusicTvSettingsDialog(onDismiss: () -> Unit) {
         ) { TvText("只移除订阅列表，不卸载已安装的音乐插件。") }
     }
 
-    loginPluginId?.let { pid ->
+    if (!isTv) loginPluginId?.let { pid ->
         app.iduanju.ui.profile.PluginLoginDialog(
             pluginId = pid,
             onDismiss = { loginPluginId = null },

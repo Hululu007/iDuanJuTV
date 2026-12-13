@@ -59,7 +59,6 @@ import app.iduanju.core.hongguo.HGSeries
 import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.ui.home.HomeFmt
 import app.iduanju.ui.theme.IdjThemeColors
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -590,7 +589,7 @@ private fun TabletPortraitHero(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(p.name.take(1), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                    if (p.avatar.isNotEmpty()) AsyncImage(p.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    if (p.avatar.isNotEmpty()) SizedImage(p.avatar, 160, null, Modifier.fillMaxSize())
                                 }
                                 Text(p.name, color = c.text, fontSize = 12.sp, maxLines = 1)
                             }
@@ -870,7 +869,7 @@ private fun CastShelf(cast: List<app.iduanju.core.hongguo.HGCelebrity>, inset: D
             ) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Brush.linearGradient(listOf(c.accent.copy(0.5f), c.accentWarm.copy(0.5f)))), contentAlignment = Alignment.Center) {
                     Text(p.name.take(1), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    if (p.avatar.isNotEmpty()) AsyncImage(p.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (p.avatar.isNotEmpty()) SizedImage(p.avatar, 160, null, Modifier.fillMaxSize())
                 }
                 Text(p.name, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 if (p.role.isNotEmpty()) Text(p.role, color = c.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -27,6 +27,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.ui.theme.IdjThemeColors
+import app.iduanju.performance.DevicePerformanceProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -79,9 +81,12 @@ private data class ShimmerElement(val tint: Color) : ModifierNodeElement<Shimmer
     override fun InspectorInfo.inspectableProperties() { name = "shimmer" }
 }
 
-/** Moving highlight over a placeholder; draw-phase only. */
+/** Moving highlight over a placeholder; draw-phase only. 低内存盒子返回静态块，省掉每帧动画开销。 */
 @Composable
-fun Modifier.shimmer(): Modifier = this.then(ShimmerElement(Color.White.copy(alpha = if (IdjThemeColors.dark) 0.07f else 0.55f)))
+fun Modifier.shimmer(): Modifier {
+    if (DevicePerformanceProfile.current(LocalContext.current).lowEnd) return this
+    return this.then(ShimmerElement(Color.White.copy(alpha = if (IdjThemeColors.dark) 0.07f else 0.55f)))
+}
 
 /** One skeleton block. */
 @Composable

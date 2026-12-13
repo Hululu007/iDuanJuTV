@@ -55,7 +55,8 @@ class TvPlayerFongMiContractTest {
     fun okKeyRevealsChrome_menuDropsFocusOnFirstControl() {
         val body = TvRepo.methodBody(screen, "private fun onTvRemoteKey")
         assertTrue(body.contains("!ui.showChrome -> { ui.showChrome = true; ui.tvMenuPulse++; return true }"))
-        assertTrue(screen.contains("menuControlFocus.requestFocus()"))
+        // 第 4 批：脉冲后的落焦改为等控制项挂载，目标仍是 menuControlFocus。
+        assertTrue(screen.contains("landing.await(\"player:menu\", menuControlFocus"))
     }
 
     @Test

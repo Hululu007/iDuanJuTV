@@ -62,6 +62,7 @@ import app.iduanju.ui.components.OptionChip
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.pressClick
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.detail.EpisodeGroups
 import app.iduanju.ui.theme.IdjDarkColors
 import com.kyant.backdrop.Backdrop
@@ -83,12 +84,15 @@ internal fun BoxScope.PanelHost(
     // TV：面板打开后把初始焦点送进面板首项；否则焦点仍停留在底部控制条，遥控方向键进不了面板内部。
     val panelFirstFocus = remember { FocusRequester() }
     val wasOpen = remember { mutableStateOf(false) }
+    // 第 4 批：面板是 AnimatedVisibility 里新组合的子树，固定 180ms 常早于首帧；改为等首项挂载再请求。
+    val landing = app.iduanju.ui.components.rememberTvFocusLanding("player-panel")
     LaunchedEffect(open) {
-        if (open != null && !wasOpen.value) {
-            delay(180)
-            runCatching { panelFirstFocus.requestFocus() }
-        }
+        // 先记账再等待：await 会挂起 800ms，若面板在等待期内关闭，effect 被取消，
+        // 旧写法里「await 之后才写 wasOpen」会把 true 留下来，下次打开就永久跳过落点。
+        val opening = open != null
+        val shouldLand = opening && !wasOpen.value
         wasOpen.value = open != null
+        if (shouldLand) landing.await("player-panel:first", panelFirstFocus, timeoutMs = 800)
     }
     val last = remember { arrayOfNulls<PlayerPanel>(1) }
     if (open != null) last[0] = open
@@ -107,8 +111,7 @@ internal fun BoxScope.PanelHost(
     // TV 频道面板：首焦点走 channelsFirstFocus（挂在当前频道行）；面板宿主的 180ms 兜底在 TV 频道面板打开时也请求它。
     LaunchedEffect(open, isTv) {
         if (open == PlayerPanel.Channels && isTv) {
-            delay(180)
-            runCatching { channelsFirstFocus.requestFocus() }
+            landing.await("player-panel:channels", channelsFirstFocus, timeoutMs = 800)
         }
     }
     CompositionLocalProvider(LocalPanelFirstFocus provides panelFirstFocus, LocalChannelsFirstFocus provides channelsFirstFocus) {
@@ -257,7 +260,7 @@ private fun ChipScroller(modifier: Modifier, content: @Composable RowScope.() ->
 @Composable
 private fun Modifier.tvPanelFirst(): Modifier {
     if (!LocalTvMode.current) return this
-    return this.focusRequester(LocalPanelFirstFocus.current)
+    return this.tvFocusMount("player-panel:first", LocalPanelFirstFocus.current).focusRequester(LocalPanelFirstFocus.current)
 }
 
 // ── 倍速 / 画质 / 音轨字幕 ────────────────────────────────────────────────────────────────────────────────

@@ -147,6 +147,9 @@ class PlayerSession internal constructor(
         private set
     private var playable: Playable? = null
 
+    /** 起播分段计时（只观测），每次 load() 生成一条。 */
+    private var startupTrace: StartupLog.Trace? = null
+
     // ── state shown by the chrome ───────────────────────────────────────────────────────────────────────
 
     /** Text while something is prepared ("取流中…"); empty = media handed to the player. */
@@ -492,6 +495,8 @@ class PlayerSession internal constructor(
     private fun load(positionMs: Long?, forced: HGStream? = null, forceResolve: Boolean = false, forceSniff: Boolean = false, switching: Boolean = false) {
         loadJob?.cancel(); watchJob?.cancel(); stallJob?.cancel(); prefetchJob?.cancel(); streamsJob?.cancel()
         val ep = episode ?: return
+        val trace = StartupLog.Trace(StartupLog.epHash(ep.vid), channelList)
+        startupTrace = trace
         EpisodeCache.abandon(ep.vid)
         mediaReady = false
         steadyMs = 0L; stillMs = 0L
@@ -513,6 +518,7 @@ class PlayerSession internal constructor(
                 val quick = if (forced == null && !forceResolve && !forceSniff && !channelList)
                     EpisodeCache.peek(ep.vid)?.takeIf { prefer == null || it.quality == prefer } else null
                 if (quick != null) {
+                    trace.cache = "hot"
                     EpisodeCache.peekResolved(ep)?.let { r ->
                         streams = r.streams; danmakuUrl = r.danmaku
                         stream = r.streams.firstOrNull { it.quality == quick.quality && it.codec == quick.codec }
@@ -529,15 +535,23 @@ class PlayerSession internal constructor(
                 } else null
                 val program = replay
                 reused = prepared != null || !forceResolve && EpisodeCache.peekResolved(ep) != null
+                if (prepared != null) trace.cache = "prepared"
+                val tResolve = StartupLog.now()
                 val r = if (program != null) withContext(Dispatchers.IO) { IdjApp.instance.tvbox.catchup(ep, program) } ?: throw IllegalStateException("这个频道不支持回看")
                     else EpisodeCache.peekResolved(ep)?.takeIf { prepared != null && !forceResolve } ?: EpisodeCache.resolve(ep, forceResolve).await()
+                trace.markResolve(tResolve)
                 streams = r.streams
                 danmakuUrl = r.danmaku
+                val tPick = StartupLog.now()
                 val s = forced?.let { f -> r.streams.firstOrNull { it.streamId == f.streamId } ?: r.streams.firstOrNull { it.quality == f.quality } }
                     ?: withContext(Dispatchers.Default) { DecoderCaps.pick(r.streams, prefer) } ?: throw IllegalStateException(r.err ?: "无可用流")
+                trace.markPick(tPick)
+                trace.stream = s.quality?.takeIf { it.isNotBlank() } ?: s.streamId
                 stream = s
                 openedAt = System.currentTimeMillis()
+                val tOpen = StartupLog.now()
                 val p = prepared?.takeIf { it.quality == s.quality } ?: EpisodeCache.open(ep.vid, s, channelList, forceSniff) { status = it }
+                trace.markOpen(tOpen)
                 if (!channelList) EpisodeCache.remember(ep.vid, p)
                 play(ep, p, startAt)
             } catch (e: CancellationException) { throw e }
@@ -546,6 +560,8 @@ class PlayerSession internal constructor(
                 status = ""
                 val reason = (e as? app.iduanju.core.util.ProviderException)?.message?.takeIf { it.isNotBlank() }
                     ?: (e as? IllegalStateException)?.message?.takeIf { it.isNotBlank() && it.any { c -> c.code > 0x2e80 } }
+                trace.err = reason ?: e.javaClass.simpleName
+                trace.emitFailure()
                 if (!failover("当前线路取流失败")) fail(reason ?: "无法打开这条播放线路")
             }
         }
@@ -564,7 +580,9 @@ class PlayerSession internal constructor(
         mediaReady = true
         player.setPlaybackSpeed(if (live) 1f else speed)
         beforePrepare()
+        val tPrepare = StartupLog.now()
         player.prepare()
+        startupTrace?.markPrepare(tPrepare)
         player.play()
         watchFirstFrame()
         prefetch(ep)
@@ -592,6 +610,9 @@ class PlayerSession internal constructor(
         watchJob?.cancel()
         liveRetries = 0
         tags = TechTags.from(player, quality)
+        startupTrace?.emitFirstFrame(
+            runCatching { (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L) }.getOrNull(),
+        )
     }
 
     /** Next episodes: resolved, opened and their first bytes local, without a second player or decoder. */
@@ -654,10 +675,10 @@ class PlayerSession internal constructor(
                 if (!failover("信号中断")) reconnect()
                 return@launch
             }
-            // VOD stall watchdog: if buffering stalls without advancing bufferedPosition for 15s, recover automatically.
+            // VOD stall watchdog: if buffering stalls without advancing bufferedPosition for 8s, recover automatically.
             var lastBuffered = player.bufferedPosition
             var stalledMs = 0L
-            while (stalledMs < 15_000L) {
+            while (stalledMs < 8_000L) {
                 delay(1_000L)
                 if (player.playbackState != Player.STATE_BUFFERING || !mediaReady) return@launch
                 val curBuffered = player.bufferedPosition

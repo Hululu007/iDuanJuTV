@@ -88,16 +88,12 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
     val cols = LocalLayoutMetrics.current.posterCols
     // TV：首焦点落在「插件」行。此前该行在 LazyColumn 第二屏，未组合的 item 不参与焦点搜索，
     // 遥控器无法把焦点移进插件管理（也就没法关掉各站点的 idj1 插件）。
+    // 第 4 批：改为等节点真正挂载再请求，并用 remember 记住上次落点（不再盲重试 8 次 × 120ms）。
     val tvFirstFocus = remember { FocusRequester() }
-    var tvPluginFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(isTv) {
-        if (!isTv) return@LaunchedEffect
-        // 页面切换动画可能覆盖一次性的 focus 请求；短暂重试，命中后立即停止。
-        repeat(8) {
-            kotlinx.coroutines.delay(120)
-            if (tvPluginFocused) return@LaunchedEffect
-            runCatching { tvFirstFocus.requestFocus() }
-        }
+    val landing = rememberTvFocusLanding("profile")
+    LaunchedEffect(isTv, loginPluginId, confirmLogoutPlugin) {
+        if (!isTv || loginPluginId != null || confirmLogoutPlugin != null) return@LaunchedEffect
+        landing.land(listOf("profile:plugins" to tvFirstFocus))
     }
 
     LazyColumn(
@@ -109,8 +105,9 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             Text("我的", color = c.text, fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(horizontal = padH).semantics { heading() })
         }
         // TV：扩展与插件放在首屏，保证「插件」始终已组合、可聚焦。
-        if (isTv) item("manage", "group") { ManageGroup(ia, go, persistedTvboxCount, tvFirstFocus) { tvPluginFocused = true } }
-        if (loginPlugins.isNotEmpty()) item("accounts", "group") {
+        if (isTv) item("manage", "group") { ManageGroup(ia, go, persistedTvboxCount, tvFirstFocus) {} }
+        // 账号已在手机端登录并通过备份同步，TV 不再提供账号扫码登录入口。
+        if (!isTv && loginPlugins.isNotEmpty()) item("accounts", "group") {
             PluginAccountsGroup(loginPlugins, ia.pluginAccounts,
                 onLogin = { loginPluginId = it },
                 onSync = { pid ->
@@ -176,7 +173,8 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
         }
     }
 
-    loginPluginId?.let { pid ->
+    // TV 不弹账号扫码登录；账号由手机端登录后经备份同步。
+    if (!isTv) loginPluginId?.let { pid ->
         PluginLoginDialog(
             pluginId = pid,
             onDismiss = { loginPluginId = null },
@@ -244,7 +242,8 @@ private fun ManageGroup(ia: IdjApp, go: (String) -> Unit, tvboxCount: Int, first
         val adult = ia.cms.adultUnlocked
         val n = ia.plugins.plugins.count { !it.adult || adult } + ia.cms.sites.count { !it.adult || adult }
         LinkRow("插件", ProfileIcons.plugin, trailing = n.takeIf { it > 0 }?.let { "$it 个" },
-            focusRequester = firstFocus, focusDown = tvboxFocus.takeIf { isTv }, onTvFocus = onPluginFocus) { go("plugins") }
+            focusRequester = firstFocus, focusDown = tvboxFocus.takeIf { isTv }, onTvFocus = onPluginFocus,
+            anchorKey = "profile:plugins") { go("plugins") }
         RowDivider()
         LinkRow("TVBox 配置", ProfileIcons.sources, trailing = tvboxCount.takeIf { it > 0 }?.let { "$it 个" },
             focusRequester = tvboxFocus.takeIf { isTv }, focusUp = firstFocus?.takeIf { isTv }, focusDown = sourcesFocus.takeIf { isTv }) { go("tvbox/config") }

@@ -29,6 +29,7 @@ import app.iduanju.ui.components.LocalLayoutMetrics
 import app.iduanju.IdjApp
 import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.components.LocalTvMode
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -126,10 +127,11 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     val menuControlFocus = remember { FocusRequester() }
     // TV：MENU 键再次呼出控制栏时，不重复请求首焦点，避免用户正在操作菜单时被拉回第一项。
     var menuPulseSeen by remember { mutableStateOf(0) }
+    // 第 4 批：根节点 / 控制条首项都改为等挂载再请求，替代固定 120ms 盲请求。
+    val landing = app.iduanju.ui.components.rememberTvFocusLanding("player")
     LaunchedEffect(isTv) {
         if (isTv) {
-            delay(120)
-            runCatching { rootFocus.requestFocus() }
+            landing.await("player:root", rootFocus, timeoutMs = 800)
         }
     }
     LaunchedEffect(isTv, ui.showChrome, ui.panel) {
@@ -138,9 +140,8 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
     // 直播按菜单键呼出控制栏：焦点若在刚关闭的面板里会被带走，这里钉回根节点，方向键即可走进控制条。
     LaunchedEffect(ui.tvMenuPulse) {
         if (isTv && ui.tvMenuPulse > menuPulseSeen) {
-            delay(120)
             ui.showChrome = true
-            runCatching { menuControlFocus.requestFocus() }
+            landing.await("player:menu", menuControlFocus, timeoutMs = 600)
             menuPulseSeen = ui.tvMenuPulse
         }
     }
@@ -148,7 +149,7 @@ private fun PlayerContent(seriesId: String, startEp: Int, onBack: () -> Unit, qu
         Modifier.fillMaxSize().background(Color.Black)
             // 电视遥控按键（onKeyEvent 在焦点链末端，不抢控制栏内部按钮的焦点导航）。
             .onKeyEvent { e -> if (isTv) onTvRemoteKey(e, session, ui, onBack) else false }
-            .then(if (isTv) Modifier.focusRequester(rootFocus).focusable() else Modifier)
+            .then(if (isTv) Modifier.tvFocusMount("player:root", rootFocus).focusRequester(rootFocus).focusable() else Modifier)
     ) {
         PlayerStage(session, ui, enhance, nextDrama, seekPreview, dims, label, onBack, onSwitchSeries, menuControlFocus, {
             val text = if (session.channelList) session.episode?.title.orEmpty() else session.detail?.title.orEmpty()

@@ -49,9 +49,10 @@ class TvMusicScreenContractTest {
 
     @Test
     fun initialFocusLandsOnFirstTab() {
-        assertTrue("进入页面焦点必须落到第一个页签", screen.contains("tabFocus[0].requestFocus()"))
-        assertTrue("重试机制必须存在（首帧布局未完成时 requestFocus 会抛异常）", screen.contains("repeat(6)"))
-        assertTrue("必须捕获请求失败", screen.contains("runCatching { tabFocus[0].requestFocus() }"))
+        // 第 4 批：改为等页签挂载后请求（内部 runCatching），不再 6 次 × 120ms 盲重试。
+        assertTrue("进入页面焦点必须落到第一个页签", screen.contains("landing.await(\"music:tab0\", tabFocus[0])"))
+        assertTrue("首个页签必须登记挂载 key",
+            screen.contains("tvFocusMount(if (i == 0) \"music:tab0\"") && screen.contains("tabFocus[i])"))
     }
 
     @Test

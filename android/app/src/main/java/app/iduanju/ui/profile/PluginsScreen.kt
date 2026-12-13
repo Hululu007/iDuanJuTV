@@ -34,6 +34,8 @@ import app.iduanju.core.plugin.PluginManifest
 import app.iduanju.plugin.PluginStore
 import app.iduanju.tvbox.QrImportDialog
 import app.iduanju.tvbox.QrImportServer
+import app.iduanju.tvbox.QrInputDialog
+import app.iduanju.tvbox.QrInputServer
 import app.iduanju.tvbox.ImportResult
 import app.iduanju.ui.components.CheckRow
 import app.iduanju.ui.components.rowClick
@@ -51,6 +53,7 @@ import app.iduanju.ui.components.tvFocusHighlight
 import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.PlainIconButton
 import app.iduanju.ui.components.glassSurface
+import app.iduanju.ui.components.rememberTvFocusLanding
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,7 +141,11 @@ fun PluginsScreen(onBack: () -> Unit) {
         val i = list.indexOf(item)
         return if (i >= 0) list.getOrNull(i + step) else null
     }
+    // 订阅 / 采集站推的是「整份配置」，用 QrImportServer；「从网址添加」推的是单个链接，用 QrInputServer。
+    // 两者共用一个占位状态，保证下面的 BackHandler 分层判断只有一层。
     var qrImport by remember { mutableStateOf<QrImportServer?>(null) }
+    var qrInput by remember { mutableStateOf<QrInputServer?>(null) }
+    val qrOpen = qrImport != null || qrInput != null
     var qrReturnDialog by remember { mutableStateOf<String?>(null) }
     var qrNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -195,19 +202,32 @@ fun PluginsScreen(onBack: () -> Unit) {
     }
 
     // TV：返回键逐层退出（扫码页 / 输入弹窗 / 删除确认 → 页面返回），不依赖当前焦点所在控件。
-    BackHandler(enabled = isTv && (dialog != null || removing != null || qrImport != null)) {
+    BackHandler(enabled = isTv && (dialog != null || removing != null || qrOpen)) {
         when {
             qrImport != null -> { qrImport = null; qrReturnDialog?.let { dialog = it }; qrReturnDialog = null }
+            qrInput != null -> { qrInput = null; qrReturnDialog?.let { dialog = it }; qrReturnDialog = null }
             removing != null -> removing = null
             else -> dialog = null
         }
     }
-    BackHandler(enabled = isTv && dialog == null && removing == null && qrImport == null) { onBack() }
+    BackHandler(enabled = isTv && dialog == null && removing == null && !qrOpen) { onBack() }
 
     val installed = store.plugins.filter { !it.adult || adult }
     // 小说 / 音乐 / 漫画类不在电视端提供安装入口（已安装的仍保留在「已安装」里可停用 / 删除）。
     val visibleBundled = bundled.filter { (!it.second.adult || adult) && store.entryVisible(it.second.type?.name, it.second.name, it.second.id) }
     val missingBundled = visibleBundled.filter { (_, m) -> store.plugins.none { it.id == m.id } }
+    // 第 3 批 P1：进页面等首项真正挂载再落焦点（已安装 → 推荐 → 网址），不再盲重试。
+    val landing = rememberTvFocusLanding("plugins")
+    LaunchedEffect(isTv, tvFirst, qrOpen) {
+        if (!isTv || qrOpen || dialog != null) return@LaunchedEffect
+        landing.land(
+            listOfNotNull(
+                tvInstalledKeys.firstOrNull()?.let { k -> k to (subscriptionFocus[k] ?: tvUrl) },
+                tvBundledKeys.firstOrNull()?.let { k -> k to (subscriptionFocus[k] ?: tvUrl) },
+                "plugins:url" to tvUrl,
+            ),
+        )
+    }
     Box(Modifier.fillMaxSize()) {
         SettingsListPage("插件", onBack,
             tvBackFocus = if (isTv) tvBack else null,
@@ -275,6 +295,7 @@ fun PluginsScreen(onBack: () -> Unit) {
             item("add", "group") {
                 Group("添加插件", footer = if (isTv) null else "插件运行在 QuickJS 沙箱里，只能访问 manifest 声明的域名；未成年相关内容一律过滤。") {
                     LinkRow("从网址添加", ProfileIcons.link,
+                        anchorKey = "plugins:url",
                         focusRequester = if (isTv) tvUrl else null, focusUp = if (isTv) chainNeighbor(tvAddChain, tvUrl, -1) else null, focusDown = if (isTv) chainNeighbor(tvAddChain, tvUrl, +1) else null) { dialog = "url" }
                     RowDivider()
                     LinkRow("从文件导入（.idjplugin / .m3u）", ProfileIcons.file, sub = "支持多选 · 插件 / M3U / TVBox JSON",
@@ -414,6 +435,19 @@ fun PluginsScreen(onBack: () -> Unit) {
                 onDismiss = { qrImport = null; qrReturnDialog?.let { dialog = it }; qrReturnDialog = null },
             )
         }
+        qrInput?.let { server ->
+            QrInputDialog(
+                server,
+                onPush = { value, submitNow ->
+                    val text = value.trim()
+                    if (text.isEmpty()) return@QrInputDialog
+                    // 推送即执行：先关闭扫码窗口，再直接走「从网址添加」同一条导入流程。
+                    qrInput = null; qrReturnDialog = null
+                    if (submitNow || isHttpUrl(text)) run { describe(store.interpret(text)) }
+                },
+                onDismiss = { qrInput = null; qrReturnDialog?.let { dialog = it }; qrReturnDialog = null },
+            )
+        }
         AnimatedVisibility(busy, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (isTv) 48.dp else 18.dp), enter = Motion.riseEnter, exit = Motion.riseExit) {
             Row(Modifier.glassSurface(RoundedCornerShape(50), shadowRadius = 16.dp, fallbackAlpha = 2.2f).padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -428,7 +462,18 @@ fun PluginsScreen(onBack: () -> Unit) {
             title = if (dialog == "url") "从网址添加" else "添加订阅地址",
             hint = if (dialog == "url") "插件 / manifest / 订阅列表的 https 链接" else "订阅列表 https 链接",
             isTv = isTv,
-            onScan = { qrReturnDialog = dialog; dialog = null; qrNotice = null; qrImport = QrImportServer() },
+            onScan = {
+                if (dialog == "url") {
+                    qrReturnDialog = dialog; dialog = null
+                    qrInput = QrInputServer(
+                        title = "插件 / 订阅地址",
+                        hint = "粘贴插件、manifest 或订阅列表的 https 链接；推送后电视自动导入，无需再按确认。",
+                        placeholder = "https://…",
+                    )
+                } else {
+                    qrReturnDialog = dialog; dialog = null; qrNotice = null; qrImport = QrImportServer()
+                }
+            },
             onDismiss = { dialog = null },
         ) { text ->
             dialog = null; run { describe(store.interpret(text)) }

@@ -205,13 +205,18 @@ private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: Fo
     val testR = actions.getOrNull(0)?.focusRequester
     val pushR = actions.getOrNull(1)?.focusRequester
     val pullR = actions.getOrNull(2)?.focusRequester
+    // 第 4 批：弹窗在独立窗口里组合，固定 120ms 常常早于首帧；改为等目标按钮真正挂载再请求。
+    val landing = rememberTvFocusLanding("dialog-actions")
     LaunchedEffect(isTv, actions.size, initialFocusRequester) {
-        if (isTv && actions.isNotEmpty()) { delay(120); runCatching { (initialFocusRequester ?: actions.first().focusRequester ?: tvFocus).requestFocus() } }
+        if (!isTv || actions.isEmpty()) return@LaunchedEffect
+        val target = initialFocusRequester ?: actions.first().focusRequester ?: tvFocus
+        val key = "dialog:action:${actions.indexOfFirst { (it.focusRequester ?: tvFocus) === target }}"
+        landing.await(key, target, timeoutMs = 800)
     }
     fun modFor(a: DialogAction): Modifier {
         val requester = a.focusRequester ?: if (a === actions.firstOrNull()) tvFocus else null
         val i = actions.indexOf(a)
-        return (if (requester != null) Modifier.focusRequester(requester) else Modifier).then(
+        return (if (requester != null) Modifier.tvFocusMount("dialog:action:$i", requester).focusRequester(requester) else Modifier).then(
             Modifier.focusProperties {
                 if (a.focusUp != null) up = a.focusUp
                 if (a.focusDown != null) down = a.focusDown

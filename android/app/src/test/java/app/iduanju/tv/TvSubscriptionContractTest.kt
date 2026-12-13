@@ -51,7 +51,9 @@ class TvSubscriptionContractTest {
         assertTrue(plugins.contains("fun keyNeighbor(keys: List<String>, key: String, step: Int)"))
         assertTrue(plugins.contains("fun chainNeighbor(list: List<FocusRequester>, item: FocusRequester, step: Int)"))
         assertTrue("不得恢复全局环形焦点链", !plugins.contains("tvFocusChain"))
-        assertTrue(plugins.contains("BackHandler(enabled = isTv && (dialog != null || removing != null || qrImport != null))"))
-        assertTrue(plugins.contains("BackHandler(enabled = isTv && dialog == null && removing == null && qrImport == null) { onBack() }"))
+        // 第 2 批起「从网址添加」改用 QrInputServer，弹层存在性收敛成 qrOpen 一个占位状态。
+        assertTrue(plugins.contains("val qrOpen = qrImport != null || qrInput != null"))
+        assertTrue(plugins.contains("BackHandler(enabled = isTv && (dialog != null || removing != null || qrOpen))"))
+        assertTrue(plugins.contains("BackHandler(enabled = isTv && dialog == null && removing == null && !qrOpen) { onBack() }"))
     }
 }

@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -35,6 +34,7 @@ import app.iduanju.core.hongguo.HGSeries
 import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.core.hongguo.SeasonParser
 import app.iduanju.ui.components.DS
+import app.iduanju.ui.components.BlurredCover
 import app.iduanju.ui.components.glassPill
 import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.pressClick
@@ -264,8 +264,8 @@ internal fun NextDramaCountdownCard(
 internal fun NextDramaSwitchPreview(pick: NextDramaPick, armed: Boolean, modifier: Modifier) {
     val cover = pick.series.cover
     Box(modifier.background(Color.Black)) {
-        if (cover.isNotEmpty()) coil.compose.AsyncImage(cover, null, Modifier.fillMaxSize().blur(36.dp),
-            contentScale = ContentScale.Crop, alpha = 0.55f)
+        // P1：TV 用档位限宽的解码背景替代全屏 RenderEffect 模糊（每帧 GPU），弱盒子不再掉帧。
+        if (cover.isNotEmpty()) BlurredCover(cover, Modifier.fillMaxSize(), 0.55f)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.35f), Color.Black.copy(0.74f)))))
         Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (cover.isNotEmpty()) coil.compose.AsyncImage(cover, null,

@@ -69,12 +69,11 @@ fun PluginLoginDialog(
     val closeFocus = remember { FocusRequester() }
 
     // 电视：对话框是独立窗口，等节点挂载后再落焦点；只在本对话框内，不动页面焦点。
+    // 第 4 批：改为挂载等待，不再 10 次 × 120ms 盲重试。
+    val landing = rememberTvFocusLanding("plugin-login:$pluginId")
     LaunchedEffect(Unit) {
         if (!isTv) return@LaunchedEffect
-        repeat(10) {
-            delay(120)
-            if (runCatching { closeFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-        }
+        landing.await("plugin-login:close", closeFocus)
     }
 
     fun launchWebLogin() {
@@ -196,7 +195,7 @@ fun PluginLoginDialog(
                 if (supportsQr) {
                     GlassButton(
                         "重新获取", tone = ButtonTone.Glass, size = ButtonSize.Small, enabled = !loading,
-                        modifier = if (isTv) Modifier.focusRequester(refreshFocus) else Modifier,
+                        modifier = if (isTv) Modifier.tvFocusMount("plugin-login:refresh", refreshFocus).focusRequester(refreshFocus) else Modifier,
                         focusUp = closeFocus.takeIf { isTv }, focusDown = closeFocus.takeIf { isTv },
                     ) { generation++ }
                 }
@@ -205,7 +204,7 @@ fun PluginLoginDialog(
                 }
                 GlassButton(
                     "关闭", tone = ButtonTone.Glass, size = ButtonSize.Small,
-                    modifier = if (isTv) Modifier.focusRequester(closeFocus) else Modifier,
+                    modifier = if (isTv) Modifier.tvFocusMount("plugin-login:close", closeFocus).focusRequester(closeFocus) else Modifier,
                     focusUp = refreshFocus.takeIf { isTv }, focusDown = refreshFocus.takeIf { isTv },
                     onClick = onDismiss,
                 )

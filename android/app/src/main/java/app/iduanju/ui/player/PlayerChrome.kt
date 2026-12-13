@@ -51,6 +51,7 @@ import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.glassSurface
 import app.iduanju.ui.components.pressClick
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjDarkColors
 import com.kyant.backdrop.Backdrop
 
@@ -322,7 +323,7 @@ internal fun LandChip(icon: ImageVector, title: String, value: String?, on: Bool
     val pc = IdjDarkColors
     val isTv = LocalTvMode.current
     val shape = if (isTv) RoundedCornerShape(12.dp) else CircleShape
-    Row((if (tvMenuFocus != null) Modifier.focusRequester(tvMenuFocus) else Modifier).heightIn(min = if (isTv) 48.dp else 34.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+    Row((if (tvMenuFocus != null) Modifier.tvFocusMount("player:menu", tvMenuFocus).focusRequester(tvMenuFocus) else Modifier).heightIn(min = if (isTv) 48.dp else 34.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
         .clip(shape).background(if (on) pc.accentSoft else Color.White.copy(0.10f))
         .border(0.8.dp, if (on) pc.accentLine else Color.White.copy(0.12f), shape)
         .pressClick(enabled = enabled, label = title + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = if (isTv) 18.dp else 13.dp, vertical = if (isTv) 9.dp else 5.dp),

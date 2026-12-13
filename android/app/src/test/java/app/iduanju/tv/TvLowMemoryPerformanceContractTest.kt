@@ -36,8 +36,9 @@ class TvLowMemoryPerformanceContractTest {
     }
 
     @Test fun confirmKeyIsDebouncedButDirectionKeysAreNotIntercepted() {
-        assertTrue(design.contains("event.nativeKeyEvent.repeatCount == 0"))
-        assertTrue(design.contains("now - lastConfirmAt >= 280L"))
+        // 确认键防抖改为「按下 / 释放」配对记账：长按重复直接吞掉，比时间窗在掉帧时更稳。
+        assertTrue(design.contains("if (native.repeatCount > 0) return@onKeyEvent true"))
+        assertTrue(design.contains("TvKeyPressGuard()"))
         val body = TvRepo.methodBody(design, "fun Modifier.tvRemoteClick")
         assertTrue(!body.contains("KEYCODE_DPAD_LEFT"))
         assertTrue(!body.contains("KEYCODE_DPAD_RIGHT"))

@@ -205,17 +205,36 @@ internal object PlayerSources {
             .setDefaultRequestProperties(safe.filterKeys { !it.equals("user-agent", true) })
     }
 
-    private fun data(context: Context, headers: Map<String, String>, live: Boolean, lan: Boolean): DataSource.Factory {
+    /**
+     * [parallel]：progressive 点播才启用并行分片；HLS/DASH/直播/本地一律走原单连接。
+     * 并行源自身在探测失败时会回落到这里传入的 [http] 工厂，所以不需要额外开关。
+     */
+    private fun data(context: Context, headers: Map<String, String>, live: Boolean, lan: Boolean, parallel: Boolean = false): DataSource.Factory {
         val http = http(headers, lan)
-        val local = DefaultDataSource.Factory(context, http)
+        val streaming: DataSource.Factory = if (parallel) {
+            val safe = PlayerHttp.safe(headers)
+            val ua = safe.entries.firstOrNull { it.key.equals("user-agent", true) }?.value ?: MacCMS.UA
+            try {
+                ParallelRangeDataSource.Factory(
+                    client = PlayerHttp.client(lan),
+                    headers = safe.filterKeys { !it.equals("user-agent", true) },
+                    userAgent = ua,
+                    fallbackFactory = http,
+                )
+            } catch (e: Throwable) {
+                // 任何构造异常都退回单连接，绝不因为加速器本身让播放失败。
+                http
+            }
+        } else http
+        val local = DefaultDataSource.Factory(context, streaming)
         return DataSource.Factory {
             RoutingDataSource(
                 files = { lan || runCatching { File(it.path.orEmpty()).canonicalPath.startsWith(EpisodeCache.folder) }.getOrDefault(false) },
                 local = { local.createDataSource() },
                 http = {
                     val c = if (live) null else MediaHeadCache.get()
-                    if (c == null) http.createDataSource()
-                    else CacheDataSource.Factory().setCache(c).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(http)
+                    if (c == null) streaming.createDataSource()
+                    else CacheDataSource.Factory().setCache(c).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(streaming)
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
                 },
             )
@@ -233,6 +252,8 @@ internal object PlayerSources {
     fun create(context: Context, p: Playable): MediaSource {
         val uri = if (p.uri.startsWith("/")) Uri.fromFile(File(p.uri)) else Uri.parse(p.uri)
         val kind = p.kind ?: if (p.hls) MediaKind.Hls else null
+        // 只有“确定的 progressive 网络点播”才开并行分片。
+        val parallel = !p.live && !p.encrypted && (kind == MediaKind.Progressive || (kind == null && !p.hls))
         val item = MediaItem.Builder().setUri(uri)
             .apply { kind?.mime?.let { setMimeType(it) } }
             .setSubtitleConfigurations(p.subtitles.mapNotNull(::subtitle).mapIndexed { i, s -> if (i == 0) s.buildUpon().setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build() else s })
@@ -240,7 +261,7 @@ internal object PlayerSources {
         val extractors = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
-        return DefaultMediaSourceFactory(data(context, p.headers, p.live, p.lan), extractors)
+        return DefaultMediaSourceFactory(data(context, p.headers, p.live, p.lan, parallel), extractors)
             .setLoadErrorHandlingPolicy(errorPolicy).createMediaSource(item)
     }
 

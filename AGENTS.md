@@ -366,6 +366,20 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 - TV 可见交互不得直接使用裸 `.clickable`；卡片/行/演员/频道使用 `pressClick`、`rowClick`、`tvRemoteClick` 或已有 TV 组件。纯触摸遮罩用 `pointerInput`，不要创建遥控焦点节点。
 - 焦点契约测试：`TvFocusContractTest` 钉住「高亮不创建焦点节点、输入框顺序、主导航显式链」；`TvDetailFocusQrContractTest` 钉住 TVBox 扫码首焦点及关闭后恢复。
 
+#### 8.14.1 焦点环：三层绘制（P0 第 1 批）
+
+- `tvFocusHighlight()` 的环由 `drawTvFocusRing()` 统一绘制三层：外圈强调色光晕（外扩 2dp）+ 中圈高对比实线（`ringWidth`，默认 2dp）+ 内圈分隔线（`ringWidth × 0.8`）。
+- 中圈 / 内圈颜色随主题明暗翻转：深色主题 `白 / 黑 82%`，浅色主题 `bg / 白 92%`。因此白底选中行、浅色海报、绿色主按钮上都有可辨边界，不再依赖单一 accent 环。
+- 只绘制，不创建焦点节点；R2「全工程只此一处焦点环实现」不变，`TvFocusContractTest.r5_threeLayerRing` 钉住三层结构。
+
+#### 8.14.2 确认键：按下 / 释放配对记账（P0 第 1 批）
+
+- `TvKeyPressGuard`（`TvSupport.kt`）按 `(deviceId, keyCode)` 记录「本节点处理过的那次按下」；KeyUp 配对成功才返回 `true`（吞掉），否则把事件完整交还焦点系统。
+- `tvRemoteClick`：KeyDown（`repeatCount == 0`）记账并执行 `onClick`；`repeatCount > 0`（系统长按重复）直接吞掉，不再重复激活；KeyUp 走 `onUp`。
+- `tvLongPressOkFavorite`（直播频道 / TVBox 频道行）：短按 OK 播放、长按 OK 收藏的行为不变，KeyUp 同样走配对记账。
+- 旧的 280ms 时间窗去重已移除——低端盒子掉帧时时间窗会失效导致重复触发。方向键不进入记账，`KEYCODE_DPAD_*` 永不被拦截。
+- 契约测试：`TvFocusContractTest.r6_confirmKeyPressReleasePairing`、`TvLowMemoryPerformanceContractTest.confirmKeyIsDebouncedButDirectionKeysAreNotIntercepted`、`TvPluginRemoteContractTest.tvRemoteActivationUsesTheFocusedTarget`。
+
 ### 8.13 TV 播放控制菜单
 
 - TV 模式使用 `ui/player/PlayerTv.kt` 的 WebHTV 式底部控制区；手机 / 平板继续使用 `PlayerChrome.kt` 原布局。
@@ -572,6 +586,123 @@ Copy-Item app\build\outputs\apk\debug\app-debug.apk ..\test-builds\app-debug-<ta
 - P2 包：`test-builds\app-debug-p2-music-tv.apk`（38.0 MB，搜索框进页签行 + 音乐设置 / 推荐 / 音效 / 睡眠定时）。
 - P3 包：`test-builds\app-debug-p3-python-norefresh.apk`（68.6 MB，**带 Python 3.11**，全量清除刷新入口，SHA256 `87CD1D9472C0361C71848290783AFB81E5CBC2FDF6CC1851835DD63A42862F7F`）。
 - 出测试包默认**不提交、不推送、不发布**；发布走 `v<major>.<minor>.<patch>-android` tag + `docs/releases/<tag>.md`。
+
+### 8.19 扫码输入通道 `QrInputServer`（第 2 批）
+
+`android/app/src/main/java/app/iduanju/tvbox/QrInputServer.kt`
+
+| 项 | 约定 |
+|---|---|
+| 用途 | 「填一个输入框」的通用扫码通道：插件/订阅链接、服务器地址、账号、密码、长文本 |
+| 与 `QrImportServer` 的区别 | `QrImportServer` 面向整份配置（JSON / M3U / 订阅列表，端口 9980-9989）；`QrInputServer` 只推一个值（端口 10020-10039） |
+| 安全 | 每次弹层生成一次性 12 位 token，`GET /qr`、`POST /qr/push` 都必须带对；token 错一律 404 |
+| 推送语义 | `POST /qr/push?token=…&v=…`；`v` / `text` / `url` 三个字段名都接受；`submit=1` 表示「推送并提交」 |
+| 入队 | 去首尾空白后进 `Channel<Pair<String, Boolean>>`，空内容不入队 |
+| 密码 | `isSecret = true` 时手机页是 `type=password`，**不回填**任何已存密码 |
+| 生命周期 | 只在弹层打开期间 `start()`，`DisposableEffect.onDispose` 立即 `stop()`，不新增启动期开销 |
+
+调用范式（推送即执行，电视端不再按确认）：
+
+```kotlin
+var qrInput by remember { mutableStateOf<QrInputServer?>(null) }
+qrInput?.let { s ->
+    QrInputDialog(s,
+        onPush = { value, submitNow ->
+            qrInput = null                       // 先关窗口
+            if (submitNow) run { /* 直接落地 */ }
+        },
+        onDismiss = { qrInput = null },
+    )
+}
+```
+
+- 已接入：插件管理「从网址添加」（`PluginsScreen`）。
+- 保留原通道：插件订阅/采集站、WebDAV 四项合并、TVBox 配置、搜索、音乐订阅继续用 `QrImportServer` / `QrSearchServer`，不重复实现。
+- 契约测试：`TvQrInputContractTest`（9 条）。
+
+### 8.20 TV 焦点落点工具（第 3 批 P1）
+
+`android/app/src/main/java/app/iduanju/ui/components/TvFocusLanding.kt`
+
+问题：旧写法是 `repeat(N) { delay(120); requestFocus() }` 盲重试。节点还没组合 / 还没测量时请求静默失败，页面就没有可见焦点环——这正是「载入后不知道焦点落在哪」的直接原因。
+
+| API | 作用 | 约束 |
+|---|---|---|
+| `Modifier.tvFocusMount(key)` | 只登记「已挂载 / 已卸载」，**不建焦点节点、不加语义** | 必须紧贴 `focusRequester(...)` 之前 |
+| `Modifier.tvFocusAnchor(key, requester)` | `tvFocusMount` + `testTag` + 语义 | 焦点节点仍由调用方原有 `focusable/clickable` 提供 |
+| `TvFocusLanding.await(key, requester)` | 等 key 挂载（16ms 轮询，默认上限 1.2s）后请求一次 | 失败返回 false，不抛异常、不重试 |
+| `TvFocusLanding.land(candidates)` | 先试 `remembered`，再按列表顺序试 | 全部失败返回 false，调用方保持现状 |
+| `rememberTvFocusLanding(scopeKey)` | 页面级落点记忆 | Activity 生命周期内有效 |
+| `LinkRow/SwitchRow/GlassButton` 的 `anchorKey` | 给自带焦点节点的组件挂 `tvFocusMount` | 只登记挂载，不改焦点链 |
+
+落点顺序（试点页）：
+
+| 页面 | 候选顺序 |
+|---|---|
+| WebDAV 多端同步 | `webdav:server`（扫码填写服务器配置）→ `webdav:auto`（自动多端同步）→ `webdav:syncNow` |
+| 插件管理 | 首个已安装插件行 → 首个推荐插件行 → `plugins:url`（从网址添加） |
+| TVBox 配置 | `tvbox:qr`（扫码导入）→ `tvbox:file`（本地文件） |
+
+硬约束：
+
+1. 只加「进入时落点」，**不改**任何 `focusProperties` 的 `up/down/left/right`，既有焦点链顺序与数量保持原样。
+2. 手机 / 平板路径 `enabled = false`，零额外协程、零额外组合。
+3. 扫码弹层关闭后重新落点（`LaunchedEffect` key 带弹层状态），不依赖固定延时。
+- 契约测试：`TvFocusLandingContractTest`（3 条）。
+
+### 8.21 第 4 批：TV 盲落点全量清理
+
+第 3 批只在三页试点。第 4 批把**所有**「固定延时 + 盲请求焦点」的入口换成挂载等待，行为只变「何时请求」，不变「请求谁」。
+
+| 位置 | 旧写法 | 新写法 | 登记 key |
+|---|---|---|---|
+| `ProfileScreen`（我的） | `repeat(8){delay(120)}` + `requestFocus` | `landing.land(["profile:plugins"])` | `profile:plugins`（`LinkRow.anchorKey`） |
+| `SettingsKit.SubPage`（全部设置子页） | `delay(160)` 后请求返回键 | `landing.await(initialKey, initialFocus)` | `settings:back`（返回键） |
+| `SiteVerifyHost`（站点验证） | `repeat(8){delay(120)}` | `landing.await("site-verify:done")` | `site-verify:done` |
+| `PluginLoginDialog`（插件账号登录） | `repeat(10){delay(120)}` | `landing.await("plugin-login:close")` | `plugin-login:close` |
+| `GlassOverlays.DialogActions`（所有确认弹窗） | `delay(120)` 后请求首动作 | `landing.await("dialog:action:N", 800ms)` | `dialog:action:N` |
+| `MusicTvScreen` 进入页 | `repeat(6){delay(120)}` | `landing.await("music:tab0")` | `music:tab0` |
+| `MusicTvScreen` 换页签/榜单 | `repeat(6){delay(80)}` | `landing.await("music:list", 600ms)` | `music:list`（列表首行） |
+| `MusicTvScreen` 设置弹窗 | `repeat(6){delay(100)}` | `landing.await("music-settings:close")` | `music-settings:close` |
+| `PlayerScreen` 根节点 | `delay(120)` | `landing.await("player:root", 800ms)` | `player:root` |
+| `PlayerScreen` MENU 脉冲 | `delay(120)` | `landing.await("player:menu", 600ms)` | `player:menu`（`LandChip`） |
+| `PlayerPanels` 面板首项 | `delay(180)` | `landing.await("player-panel:first", 800ms)` | `player-panel:first` |
+| `PlayerPanels` 频道当前行 | `delay(180)` | `landing.await("player-panel:channels", 800ms)` | `player-panel:channels`（`ChannelRow(first)`） |
+| `SearchScreen` 搜索输入框 | `delay(80)` + `requestFocus` + 弹软键盘 | `landing.await("search:input", 800ms)` | `search:input` |
+
+保留的固定延时（不属于落点，勿误删）：
+
+- `PlayerScreen` 控制栏 4 秒自动隐藏、`GlassToast` 停留时长；
+- 网盘登录态 / 订阅刷新等业务轮询。
+
+约束与验证：
+
+1. 只换等待方式，`focusProperties` 的 `up/down/left/right` 一行未改；播放器「上/下换台、左/右切线路、短按 OK 频道列表、长按 OK 收藏」保持。
+2. 每处都保留原 `runCatching` 语义（`await` 内部 `runCatching`），请求失败不抛异常。
+3. 超时统一 ≤ 1.2s，最坏情况与旧 `repeat(8)×120ms` 相当，不增加长尾等待。
+4. 电视端搜索不再自动拉起软键盘（走遥控 / 扫码输入），手机端行为不变。
+5. 契约测试：`TvFocusLandingSweepContractTest`（6 条，逐文件钉住不得回退）。
+6. 当前基线：`testDebugUnitTest` **179 tests / 0 failed**。
+
+### 8.22 P0 缺陷修复（焦点注册表 / 面板竞态 / 长按键配对）
+
+第 4 批翻查出的四个必现缺陷，已在同一批修掉：
+
+| # | 缺陷 | 成因 | 修复 |
+|---|---|---|---|
+| 1 | 旧页面卸载删掉新页面刚登记的 key | `TvFocusRegistry.mounted` 是 `Set<String>`，`unmount` 直接 `remove(key)` | 改 `HashMap<String, MutableSet<FocusRequester>>` 引用计数，集合空了才删 key |
+| 2 | key 存在但节点未就绪，`await` 提前返回 true | `await` 只看 key 在不在挂载表 | `await` 必须 `/isMounted(key, requester) && requestFocus() 成功` 双条件 |
+| 3 | 播放器面板快速开关后永久跳过落点 | `PlayerPanels` 在 `await` **之后**才写 `wasOpen.value`，等待期内取消会留下 `true` | 先算 `shouldLand` 并立即记账，再 `await` |
+| 4 | 长按 OK 收藏吞掉父节点收不到的 KeyUp | `tvLongPressOkFavorite` KeyDown 返回 `false`（不认领），KeyUp 却返回 `onUp()` 结果（吞掉） | KeyUp 显式 `return false` 放行，让外层 `tvRemoteClick` 收到配对释放 |
+
+附带修正：
+
+- `tvFocusMount(key, requester)` 改为接收请求器身份（登记靠身份，不靠字符串）。
+- `TvFocusRegistry.await` 改用 `System.nanoTime()` 单调时钟，避免盒子联网校时回拨导致无限轮询。
+- `LinkRow` / `SwitchRow` / `GlassButton` 的 `anchorKey` 只在 `focusRequester != null` 时登记，避免留下无请求器的空 key。
+- `SettingsKit.SubPage` 的返回键 key 仍在，但不再因其他子页卸载而丢失。
+
+契约测试：`TvFocusP0RegressionContractTest`（4 条）+ `TvFocusLandingContractTest` 新增 2 条（引用计数、跨请求器拒绝）。
 
 ## 9. 发布记录
 

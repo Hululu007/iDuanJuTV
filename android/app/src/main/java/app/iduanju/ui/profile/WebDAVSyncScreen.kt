@@ -75,6 +75,8 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
     var qrPrefill by remember { mutableStateOf("") }
     // TV 次要动作带：0 = 测试并保存，1 = 仅上传，2 = 仅拉取。
     var tvSecondaryIndex by remember { mutableIntStateOf(0) }
+    // 第 3 批 P1：焦点落点不再靠固定延时盲请求——等节点真正挂载再请求，并记住上次落点。
+    val landing = rememberTvFocusLanding("webdav")
     fun openQr(title: String, hint: String, prefill: String) {
         qrPrefill = prefill
         qr = QrImportServer(
@@ -84,13 +86,17 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
             rows = 4,
         )
     }
-    // 首次进入、扫码取消或手机推送自动关闭后，焦点都回到唯一的服务器配置入口。
+    // 首次进入、扫码取消或手机推送自动关闭后，焦点都回到服务器配置入口（优先回到上次落点）。
+    // key 带上 qr 状态：扫码关闭后重新触发一次落点，而不是依赖固定延时。
     androidx.compose.runtime.LaunchedEffect(remoteWebDav, qr) {
         if (!remoteWebDav || qr != null) return@LaunchedEffect
-        repeat(6) {
-            kotlinx.coroutines.delay(120)
-            if (runCatching { serverFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        landing.land(
+            listOf(
+                "webdav:server" to serverFocus,
+                "webdav:auto" to autoSyncFocus,
+                "webdav:syncNow" to syncNowFocus,
+            ),
+        )
     }
 
     fun runAction(work: suspend () -> String) {
@@ -159,6 +165,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                         trailing = if (sync.isConfigured) "已配置" else null,
                         focusRequester = serverFocus,
                         focusDown = autoSyncFocus,
+                        anchorKey = "webdav:server",
                     ) {
                         openQr(
                             "WebDAV 配置",
@@ -223,6 +230,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                 focusRequester = autoSyncFocus,
                 focusUp = if (remoteWebDav) serverFocus else folderFocus,
                 focusDown = syncNowFocus,
+                anchorKey = "webdav:auto",
                 onChange = { on ->
                     sync.autoSync = on
                     sync.saveConfig()
@@ -239,6 +247,7 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
                 enabled = sync.busy == null,
                 loading = sync.busy != null,
                 modifier = Modifier.fillMaxWidth(),
+                anchorKey = "webdav:syncNow",
                 focusRequester = syncNowFocus,
                 focusUp = autoSyncFocus,
                 focusDown = testFocus,

@@ -60,7 +60,8 @@ class TvPluginRemoteContractTest {
     @Test
     fun tvRemoteActivationUsesTheFocusedTarget() {
         val helper = TvRepo.methodBody(design, "fun Modifier.tvRemoteClick(")
-        assertTrue(helper.contains("focusable(enabled = enabled)"))
+        // 方向规则绑定在 focusable 之前，因此这里断言「焦点节点仍然由 focusable 创建」而不是固定参数写法。
+        assertTrue(helper.contains(".focusable(enabled = enabled)"))
         assertTrue(helper.contains("KEYCODE_DPAD_CENTER"))
         assertTrue(helper.contains("KEYCODE_ENTER"))
         assertTrue(helper.contains("onClick()"))
@@ -94,9 +95,11 @@ class TvPluginRemoteContractTest {
         val body = TvRepo.methodBody(kit, "internal fun SubPage(")
         assertTrue("SubPage 缺少 LocalTvMode", body.contains("LocalTvMode.current"))
         assertTrue("SubPage 缺少 FocusRequester", body.contains("FocusRequester()"))
-        assertTrue("SubPage 缺少 LaunchedEffect 初始聚焦", body.contains("initialFocus.requestFocus()"))
-        // 请求必须被 isTv 门控（手机不抢焦点）。
-        assertTrue("初始焦点必须 TV 门控", body.contains("if (isTv) { delay(160)"))
+        // 第 4 批：改为「等节点挂载再请求」，替代 delay(160) 盲请求；门控与单次请求语义不变。
+        assertTrue("SubPage 缺少 LaunchedEffect 初始聚焦", body.contains("landing.await(initialKey, initialFocus)"))
+        assertTrue("初始焦点必须 TV 门控", body.contains("if (!isTv) return@LaunchedEffect"))
+        // 返回键在 SubPageHeader 里（同文件另一个 composable），不在 SubPage 函数体内。
+        assertTrue("返回键必须登记挂载 key", kit.contains("Modifier.tvFocusMount(\"settings:back\", tvFocus)"))
     }
 
 
@@ -170,7 +173,10 @@ class TvPluginRemoteContractTest {
         val body = TvRepo.methodBody(overlays, "private fun DialogActions")
         assertTrue("DialogActions 缺少 LocalTvMode", body.contains("LocalTvMode.current"))
         assertTrue("DialogActions 缺少 FocusRequester", body.contains("FocusRequester()"))
-        assertTrue("DialogActions 缺少初始聚焦", body.contains("(initialFocusRequester ?: actions.first().focusRequester ?: tvFocus).requestFocus()"))
+        // 第 4 批：等动作按钮挂载后再请求，不再 delay(120) 盲请求。
+        assertTrue("DialogActions 缺少初始聚焦", body.contains("landing.await(key, target, timeoutMs = 800)"))
+        assertTrue("初始目标仍是调用方指定 / 首个动作", body.contains("val target = initialFocusRequester ?: actions.first().focusRequester ?: tvFocus"))
+        assertTrue("动作按钮必须登记挂载 key", body.contains("Modifier.tvFocusMount(\"dialog:action:") && body.contains(".focusRequester(requester)"))
         assertTrue("按钮要挂 focusRequester", body.contains("modFor(a)"))
     }
 }

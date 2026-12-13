@@ -42,7 +42,6 @@ import app.iduanju.core.hongguo.*
 import app.iduanju.ui.LocalNavigate
 import app.iduanju.ui.components.*
 import app.iduanju.ui.theme.IdjThemeColors
-import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -153,7 +152,7 @@ fun ActorRankList(bottomPadding: Dp = 24.dp, state: LazyListState = rememberLazy
 @Composable
 internal fun ActorAvatar(url: String, size: Dp, modifier: Modifier = Modifier) {
     val c = IdjThemeColors
-    AsyncImage(url, null, modifier.size(size).clip(CircleShape).background(c.glass).border(0.8.dp, c.text.copy(alpha = 0.12f), CircleShape), contentScale = ContentScale.Crop)
+    SizedImage(url, 160, null, modifier.size(size).clip(CircleShape).background(c.glass).border(0.8.dp, c.text.copy(alpha = 0.12f), CircleShape))
 }
 
 @Composable

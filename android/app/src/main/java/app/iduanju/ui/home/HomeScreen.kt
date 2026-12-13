@@ -107,21 +107,49 @@ object BoardCache {
     val items = mutableStateMapOf<String, List<HGSeries>>()
     val failed = mutableStateMapOf<String, String>()
     private val loading = HashSet<String>()
+    /** 只存在于磁盘快照、还没有被本次进程刷新过的榜单：先显示，但必须再拉一次。 */
+    private val stale = HashSet<String>()
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
     /** The running request (null when there is nothing to load), for callers that show its progress. */
     fun load(b: BoardSpec, force: Boolean = false): kotlinx.coroutines.Job? {
-        synchronized(loading) { if (b.id in loading || (!force && items.containsKey(b.id))) return null; loading.add(b.id) }
+        synchronized(loading) {
+            if (b.id in loading) return null
+            if (!force && items.containsKey(b.id) && b.id !in stale) return null
+            loading.add(b.id)
+        }
         // Repository lifetime, not the current composition: even an early navigation away keeps the result.
         return scope.launch {
             try {
+                hydrate()
                 android.util.Log.i("IDJ", "board fetch ${b.id}")
                 val r = withContext(Dispatchers.IO) { IdjApp.instance.hongguo.rank(b.sub, b.genre).items }
                 items[b.id] = r.distinctBy { it.seriesId }; failed.remove(b.id)
+                synchronized(loading) { stale.remove(b.id) }
+                // Compose 的 SnapshotStateMap 只能在主线程读；先拍快照再切 IO 写盘。
+                val snapshot = items.toMap()
+                withContext(Dispatchers.IO) { BoardSnapshot.write(snapshot) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { failed[b.id] = e.message ?: "加载失败"; android.util.Log.w("IDJ", "board ${b.id} failed: $e") }
             finally { synchronized(loading) { loading.remove(b.id) } }
         }
     }
+
+    /**
+     * 首次加载时把磁盘快照灌进内存：先出画面，再等网络覆盖。
+     * 只在主线程调用（scope 是 Main.immediate），磁盘读切到 IO。
+     */
+    private suspend fun hydrate() {
+        if (hydrated) return
+        hydrated = true
+        val snap = withContext(Dispatchers.IO) { BoardSnapshot.readOnce() }
+        for ((id, list) in snap) {
+            if (items.containsKey(id)) continue
+            items[id] = list
+            synchronized(loading) { stale.add(id) }
+        }
+    }
+
+    @Volatile private var hydrated = false
 }
 
 object HomeFmt {
@@ -555,7 +583,12 @@ private suspend fun heroScrollTo(pager: PagerState, page: Int) = pager.animateSc
 @Composable
 private fun HeroBackdrop(picks: List<HGSeries>, pager: PagerState) {
     val cover by remember(picks, pager) { derivedStateOf { picks.getOrNull(pager.currentPage)?.cover } }
-    Crossfade(cover, animationSpec = Motion.fade(Motion.LONG), label = "heroBg") { url -> BlurredCover(url, Modifier.fillMaxSize().scale(1.5f), 0.85f) }
+    if (LocalTvMode.current) {
+        // P1：TV 直接切换背景，避免 Crossfade 期间新旧两张全图同时驻留造成内存峰值。
+        key(cover) { BlurredCover(cover, Modifier.fillMaxSize().scale(1.5f), 0.85f) }
+    } else {
+        Crossfade(cover, animationSpec = Motion.fade(Motion.LONG), label = "heroBg") { url -> BlurredCover(url, Modifier.fillMaxSize().scale(1.5f), 0.85f) }
+    }
 }
 
 @Composable
@@ -625,8 +658,14 @@ private fun HeroSideStack(board: String, picks: List<HGSeries>, pager: PagerStat
     Box(modifier
         .then(if (!LocalTvMode.current) Modifier.shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f)) else Modifier)
         .clip(HeroShape).background(Color(0xFF1E1A22))) {
-        Crossfade(picks.getOrNull(others.firstOrNull() ?: 0)?.cover, animationSpec = Motion.fade(Motion.LONG), label = "heroSideBg") { url ->
-            BlurredCover(url, Modifier.fillMaxSize().scale(1.6f), 0.7f)
+        val sideCover = picks.getOrNull(others.firstOrNull() ?: 0)?.cover
+        if (LocalTvMode.current) {
+            // P1：TV 直接切换，避免 Crossfade 双图重叠造成内存峰值。
+            key(sideCover) { BlurredCover(sideCover, Modifier.fillMaxSize().scale(1.6f), 0.7f) }
+        } else {
+            Crossfade(sideCover, animationSpec = Motion.fade(Motion.LONG), label = "heroSideBg") { url ->
+                BlurredCover(url, Modifier.fillMaxSize().scale(1.6f), 0.7f)
+            }
         }
         Box(Modifier.fillMaxSize().background(HeroSideScrim))
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {

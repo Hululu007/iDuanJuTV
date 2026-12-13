@@ -58,6 +58,8 @@ import app.iduanju.ui.components.PillButton
 import app.iduanju.ui.components.PillTone
 import app.iduanju.ui.components.StatusTone
 import app.iduanju.ui.components.pressClick
+import app.iduanju.ui.components.rememberTvFocusLanding
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjThemeColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -123,13 +125,12 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
         val q = query.trim()
         repo?.sites.orEmpty().filter { (adult || !it.site.adult) && !it.site.hide && (q.isEmpty() || it.site.name.contains(q, true) || it.site.api.contains(q, true)) }
     }
+    // 初次进入、扫码窗口关闭或手机推送自动关闭后，都把焦点还给「扫码导入」；
+    // 等节点真正挂载再请求（第 3 批 P1），不再靠固定延时重试。
+    val landing = rememberTvFocusLanding("tvbox-config")
     LaunchedEffect(isTv, qr) {
-        // 初次进入、扫码窗口关闭或手机推送自动关闭后，都把焦点还给「扫码导入」。
         if (!isTv || qr != null) return@LaunchedEffect
-        repeat(8) {
-            kotlinx.coroutines.delay(120)
-            if (runCatching { qrFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        landing.land(listOf("tvbox:qr" to qrFocus, "tvbox:file" to fileFocus))
     }
 
     fun run(what: String, work: suspend () -> ImportResult, owner: DepotRecord? = null) {
@@ -170,11 +171,11 @@ fun TVBoxConfigScreen(onBack: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CapsuleButton(
                                 "扫码导入", Icons.Rounded.QrCode,
-                                modifier = if (isTv) Modifier.focusRequester(qrFocus).focusProperties { right = fileFocus } else Modifier,
+                                modifier = if (isTv) Modifier.tvFocusMount("tvbox:qr", qrFocus).focusRequester(qrFocus).focusProperties { right = fileFocus } else Modifier,
                             ) { if (qr == null) qr = QrImportServer() }
                             CapsuleButton(
                                 "本地文件", Icons.Rounded.Description,
-                                modifier = if (isTv) Modifier.focusRequester(fileFocus).focusProperties { left = qrFocus } else Modifier,
+                                modifier = if (isTv) Modifier.tvFocusMount("tvbox:file", fileFocus).focusRequester(fileFocus).focusProperties { left = qrFocus } else Modifier,
                             ) { picker.launch(arrayOf("*/*")) }
                         }
                         busy?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { TvSpinner(14); Text(it, color = c.secondary, fontSize = 13.sp) } }

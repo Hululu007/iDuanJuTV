@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.transform.Transformation
+import app.iduanju.performance.DevicePerformanceProfile
 
 /**
  * Three-pass box blur on a tiny decode, done once when the image is loaded: no RenderEffect per frame and the same
@@ -56,8 +57,13 @@ internal class SoftBlur(private val radius: Int = 4) : Transformation {
 fun BlurredCover(url: String?, modifier: Modifier = Modifier, alpha: Float = 1f) {
     val ctx = LocalContext.current
     val isTv = LocalTvMode.current
+    // P1：TV 背景大图按设备档位限制解码宽度，避免把整张封面原图解码进内存。
+    // LOW/MEDIUM/HIGH 对应 posterWidthPx*2 = 480/720/1080；手机保持 48×64 小图 + 一次性模糊。
+    val tvCap = if (isTv) DevicePerformanceProfile.current(ctx).posterWidthPx * 2 else 0
     val req = remember(url, isTv) {
-        ImageRequest.Builder(ctx).data(url).apply { if (!isTv) size(48, 64).transformations(SoftBlur()) }.memoryCacheKey("blur:$isTv:$url")
+        ImageRequest.Builder(ctx).data(url).apply {
+            if (!isTv) size(48, 64).transformations(SoftBlur()) else size(tvCap)
+        }.memoryCacheKey("blur:$isTv:$url")
             .apply { if (!url.isNullOrEmpty()) placeholderMemoryCacheKey(url) }.build()
     }
     AsyncImage(req, null, modifier, contentScale = ContentScale.Crop, alpha = alpha, filterQuality = FilterQuality.Medium)
