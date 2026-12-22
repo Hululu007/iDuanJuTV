@@ -76,6 +76,7 @@ import coil.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -125,9 +126,7 @@ object BoardCache {
                 val r = withContext(Dispatchers.IO) { IdjApp.instance.hongguo.rank(b.sub, b.genre).items }
                 items[b.id] = r.distinctBy { it.seriesId }; failed.remove(b.id)
                 synchronized(loading) { stale.remove(b.id) }
-                // Compose 的 SnapshotStateMap 只能在主线程读；先拍快照再切 IO 写盘。
-                val snapshot = items.toMap()
-                withContext(Dispatchers.IO) { BoardSnapshot.write(snapshot) }
+                scheduleSnapshotWrite()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { failed[b.id] = e.message ?: "加载失败"; android.util.Log.w("IDJ", "board ${b.id} failed: $e") }
             finally { synchronized(loading) { loading.remove(b.id) } }
@@ -135,21 +134,41 @@ object BoardCache {
     }
 
     /**
-     * 首次加载时把磁盘快照灌进内存：先出画面，再等网络覆盖。
-     * 只在主线程调用（scope 是 Main.immediate），磁盘读切到 IO。
+     * 性能第一批-5 写盘防抖收敛：多个榜单并发回来时此前每个都全量序列化+写一遍
+     * board-snapshot.json。现在合并为一次：800ms 内新完成只重置计时，到期在主线程
+     * 拍最新快照（SnapshotStateMap 只能主线程读）再切 IO 写盘。快照本就是
+     * 「先用后刷」的兜底，晚 800ms 落盘不影响功能；进程被杀最多丢这一轮刷新。
      */
-    private suspend fun hydrate() {
-        if (hydrated) return
-        hydrated = true
-        val snap = withContext(Dispatchers.IO) { BoardSnapshot.readOnce() }
-        for ((id, list) in snap) {
-            if (items.containsKey(id)) continue
-            items[id] = list
-            synchronized(loading) { stale.add(id) }
+    private var snapshotWriteJob: kotlinx.coroutines.Job? = null
+    private fun scheduleSnapshotWrite() {
+        snapshotWriteJob?.cancel()
+        snapshotWriteJob = scope.launch {
+            delay(800)
+            val snapshot = items.toMap()
+            withContext(Dispatchers.IO) { BoardSnapshot.write(snapshot) }
         }
     }
 
-    @Volatile private var hydrated = false
+    /**
+     * 首次加载时把磁盘快照灌进内存：先出画面，再等网络覆盖。
+     * 只在主线程调用（scope 是 Main.immediate），磁盘读切到 IO。
+     * 单飞：并发 load() 共享同一次 hydrate，此前靠 hydrated 标志先到先得，
+     * 后到的 load 会在快照灌入前就发网络请求、回来还可能被快照覆盖顺序打乱。
+     */
+    private var hydrateJob: kotlinx.coroutines.Deferred<Unit>? = null
+    private suspend fun hydrate() {
+        val job = synchronized(loading) {
+            hydrateJob ?: scope.async {
+                val snap = withContext(Dispatchers.IO) { BoardSnapshot.readOnce() }
+                for ((id, list) in snap) {
+                    if (items.containsKey(id)) continue
+                    items[id] = list
+                    synchronized(loading) { stale.add(id) }
+                }
+            }.also { hydrateJob = it }
+        }
+        job.await()
+    }
 }
 
 object HomeFmt {
@@ -217,9 +236,10 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
     val pages by remember(isTv) { derivedStateOf { homePages(tv = isTv) } }
     if (pages.isEmpty()) {
         val go = app.iduanju.ui.LocalNavigate.current
+        val metrics = LocalLayoutMetrics.current
         Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(bottom = rootBottomInset()), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.padding(horizontal = 28.dp),
+                Modifier.padding(start = metrics.rootStartPadding, end = metrics.pagePadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -274,8 +294,8 @@ fun HomeScreen(onOpenDetail: (String) -> Unit, onSearch: () -> Unit = {}, onPlay
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxSize().then(if (isTvMode) Modifier else Modifier.layerBackdrop(homeBackdrop!!))) { AmbientGlow(visible = !pinned) }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.dsPinned(pinned).padding(top = 6.dp)) {
-                Spacer(Modifier.height(10.dp))
+            Column(Modifier.dsPinned(pinned).padding(top = 2.dp)) {
+                Spacer(Modifier.height(2.dp))
                 ChannelBar(pages, if (isTvMode) tvIndex else pager.currentPage, onMore = { HomeChannelSheetOpen.value = true }) {
                     if (isTvMode) tvPage = it else scope.launch { pager.animateScrollToPage(it) }
                 }
@@ -336,7 +356,7 @@ private fun AiPage(onOpen: (String) -> Unit) {
             selected = aiTabs[sel],
             label = { it },
             onSelect = { HomeSubSel.map[HomeSource.ai.label] = aiTabs.indexOf(it) },
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            modifier = Modifier.padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding).padding(bottom = 8.dp),
         )
         Box(Modifier.weight(1f)) {
             if (sel == 1) app.iduanju.huangguo.HuangguoFeedPage(onOpen, aiOnly = true)
@@ -413,8 +433,9 @@ private fun ChannelBar(items: List<HomePageRef>, selected: Int, onMore: () -> Un
             state.animateScrollBy((item.offset + item.size / 2 - center).toFloat(), DS.select())
         } else state.animateScrollToItem(selected)
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp, start = 20.dp), verticalAlignment = Alignment.Bottom) {
-        LazyRow(state = state, modifier = Modifier.weight(1f).fadeEnd(0.9f), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) {
+    val metrics = LocalLayoutMetrics.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp, start = metrics.rootStartPadding - 4.dp, end = metrics.pagePadding - 10.dp), verticalAlignment = Alignment.Bottom) {
+        LazyRow(state = state, modifier = Modifier.weight(1f).fadeEnd(0.9f), contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) {
             itemsIndexed(items, key = { _, p -> p.key }, contentType = { _, _ -> "channel" }) { i, page -> ChannelTab(page.label, i == selected) { onSelect(i) } }
             item("end") { Spacer(Modifier.width(12.dp)) }
         }
@@ -458,11 +479,11 @@ private fun FeedPage(source: HomeSource, onOpen: (String) -> Unit) {
     }
     val library = IdjApp.instance.library
     val watching by remember { derivedStateOf { library.continueWatching.take(10) } }
-    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = rootBottomInset() + 16.dp)) {
-        if (subs.size > 1) item("tabs", "tabs") { subTabs(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
+    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = rootBottomInset() + LocalLayoutMetrics.current.pageVerticalPadding)) {
+        if (subs.size > 1) item("tabs", "tabs") { subTabs(Modifier.padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding).padding(bottom = 8.dp)) }
         item("hero", "hero") { FeedHero(boards.firstOrNull(), onOpen) }
         if (source == HomeSource.hongguo && watching.isNotEmpty()) item("watching", "watching") {
-            Box(Modifier.padding(top = 24.dp)) { ContinueRow(watching, onOpen) }
+            Box(Modifier.padding(top = 14.dp)) { ContinueRow(watching, onOpen) }
         }
         itemsIndexed(boards, key = { _, b -> b.id }, contentType = { _, _ -> "shelf" }) { n, b -> BoardShelf(b, n == 0, onOpen) }
     }
@@ -479,7 +500,7 @@ private fun FeedHero(board: BoardSpec?, onOpen: (String) -> Unit) {
     when {
         picks.isNotEmpty() -> PosterHero(board!!.title, picks, onOpen)
         items == null && failed != null -> ErrorState("加载失败", note = failed) { BoardCache.load(board, force = true) }
-        items == null -> SkeletonBlock(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(if (LocalLayoutMetrics.current.tier == SizeTier.Compact) 178.dp else 204.dp), 22.dp)
+        items == null -> SkeletonBlock(Modifier.padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding).fillMaxWidth().height(if (LocalLayoutMetrics.current.tier == SizeTier.Compact) 178.dp else if (LocalLayoutMetrics.current.tv) 188.dp else 204.dp), 22.dp)
     }
 }
 
@@ -532,11 +553,12 @@ private fun PosterHero(board: String, picks: List<HGSeries>, onOpen: (String) ->
     // Tablet: the hero card takes ~62 % and a 「热播速览」 stack fills the rest, so a wide window never shows one
     // small poster in front of an empty dark gradient.
     val withSide = metrics.tier != SizeTier.Compact && picks.size > 1
-    BoxWithConstraints(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+    BoxWithConstraints(Modifier.padding(start = metrics.rootStartPadding, end = metrics.pagePadding).fillMaxWidth()) {
         val sideGap = 14.dp
         val heroWidth = if (withSide) (maxWidth - sideGap) * 0.62f else maxWidth
-        // Preserve the spec's 112 dp poster on phones (132 dp on tablets); narrow windows keep a usable info column.
-        val posterMax = if (metrics.tier == SizeTier.Compact) 112.dp else 132.dp
+        // Preserve the spec's 112 dp poster on phones (132 dp on tablets); TV 压到 120dp 回收首屏，
+        // Hero 卡高随之 204→188，第一榜单标题进首屏。narrow windows keep a usable info column.
+        val posterMax = if (metrics.tv) 120.dp else if (metrics.tier == SizeTier.Compact) 112.dp else 132.dp
         val m = remember(picks, board, heroWidth, posterMax, density, measurer, buttonStyle) {
             val posterWidth = minOf(posterMax, (heroWidth - 28.dp - 14.dp - 160.dp).coerceAtLeast(80.dp))
             val infoWidth = heroWidth - 28.dp - posterWidth - 14.dp
@@ -657,7 +679,7 @@ private fun HeroSideStack(board: String, picks: List<HGSeries>, pager: PagerStat
     val others by remember(picks, pager) { derivedStateOf { picks.indices.filter { it != pager.currentPage }.take(3) } }
     Box(modifier
         .then(if (!LocalTvMode.current) Modifier.shadow(15.dp, HeroShape, ambientColor = Color.Black.copy(0.22f), spotColor = Color.Black.copy(0.22f)) else Modifier)
-        .clip(HeroShape).background(Color(0xFF1E1A22))) {
+        .clip(HeroShape).background(Color(0xFF2A2118))) {
         val sideCover = picks.getOrNull(others.firstOrNull() ?: 0)?.cover
         if (LocalTvMode.current) {
             // P1：TV 直接切换，避免 Crossfade 双图重叠造成内存峰值。
@@ -724,9 +746,9 @@ private fun BoardShelf(b: BoardSpec, first: Boolean, onOpen: (String) -> Unit) {
     // Tablet: larger cells and up to 16 items so a 1100 dp shelf fills edge to edge instead of stopping at 60 %.
     val cell = metrics.shelfCardWidth
     val gap = if (metrics.tier == SizeTier.Compact) 10.dp else 14.dp
-    Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader2(b.title, if (failed) "加载失败，下拉重试" else null) { MoreLink { go("board/${b.genre.name}/${b.sub.name}") } }
-        if (!failed) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(gap), userScrollEnabled = list != null) {
+    Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader2(b.title, if (failed) "加载失败，下拉重试" else null, inset = metrics.rootStartPadding, endInset = metrics.pagePadding) { MoreLink { go("board/${b.genre.name}/${b.sub.name}") } }
+        if (!failed) LazyRow(contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = metrics.focusRingInset, bottom = metrics.focusRingInset), horizontalArrangement = Arrangement.spacedBy(gap), userScrollEnabled = list != null) {
             if (list == null) items(if (metrics.tier == SizeTier.Compact) 4 else 9, key = { "skeleton$it" }, contentType = { "skeleton" }) { PosterSkeleton(Modifier.width(cell)) }
             else items(list, key = { it.seriesId }, contentType = { "poster" }) { s ->
                 app.iduanju.ui.category.PosterCell(s, null, homeShelfMeta(s), onOpen, Modifier.width(cell))
@@ -743,10 +765,10 @@ private fun homeShelfMeta(s: HGSeries): String {
 
 /** iOS HomePosterCard: 3:4 poster r10 + 0.6 border, 13 semibold 2 lines, 11 meta. */
 @Composable
-fun HomePosterCard(s: HGSeries, onOpen: (String) -> Unit) {
+fun HomePosterCard(s: HGSeries, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = IdjThemeColors
     // TV：遥控焦点停留 250ms 即预取详情（手机/平板拿到原 Modifier，行为不变）。
-    Column(Modifier.tvPrefetchDetail(s.seriesId).pressClick(0.97f, label = s.title) {
+    Column(modifier.tvPrefetchDetail(s.seriesId).pressClick(0.97f, label = s.title) {
         app.iduanju.data.Catalog.rememberPreview(s.seriesId, s.title, s.cover)
         onOpen(s.seriesId)
     }) {
@@ -770,10 +792,10 @@ internal fun ContinueRow(list: List<WatchProgress>, onOpen: (String) -> Unit, on
     val go = app.iduanju.ui.LocalNavigate.current
     val metrics = LocalLayoutMetrics.current
     val play: (WatchProgress) -> Unit = onPlay ?: { p -> go(Routes.resume(p)) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader2("继续观看") { MoreLink { go("library/history") } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader2("继续观看", inset = metrics.rootStartPadding, endInset = metrics.pagePadding) { MoreLink { go("library/history") } }
         // A full shelf of recent dramas; tablets get 280 dp cards with a wider gap.
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        LazyRow(contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = metrics.focusRingInset, bottom = metrics.focusRingInset),
             horizontalArrangement = Arrangement.spacedBy(if (metrics.tier == SizeTier.Compact) 10.dp else 14.dp)) {
             items(list.take(10), key = { it.seriesId }, contentType = { "watching" }) { p ->
                 ContinueCard(p, onOpen, play, Modifier.animateItem().width(metrics.continueCardWidth))

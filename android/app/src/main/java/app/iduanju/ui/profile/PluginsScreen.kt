@@ -50,6 +50,7 @@ import app.iduanju.ui.components.Hairline
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.tvLongPressKey
 import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.components.Motion
 import app.iduanju.ui.components.PlainIconButton
 import app.iduanju.ui.components.glassSurface
@@ -213,7 +214,7 @@ fun PluginsScreen(onBack: () -> Unit) {
     BackHandler(enabled = isTv && dialog == null && removing == null && !qrOpen) { onBack() }
 
     val installed = store.plugins.filter { !it.adult || adult }
-    // 小说 / 音乐 / 漫画类不在电视端提供安装入口（已安装的仍保留在「已安装」里可停用 / 删除）。
+    // 小说 / 漫画类不在电视端提供安装入口（已安装的仍保留在「已安装」里可停用 / 删除）。
     val visibleBundled = bundled.filter { (!it.second.adult || adult) && store.entryVisible(it.second.type?.name, it.second.name, it.second.id) }
     val missingBundled = visibleBundled.filter { (_, m) -> store.plugins.none { it.id == m.id } }
     // 第 3 批 P1：进页面等首项真正挂载再落焦点（已安装 → 推荐 → 网址），不再盲重试。
@@ -234,6 +235,7 @@ fun PluginsScreen(onBack: () -> Unit) {
             // TV：初始焦点直接落在第一个可操作的插件行（没有就落到「从网址添加」），
             // 进页面就能用 OK 键停用站点插件。
             tvInitialFocus = if (isTv) tvFirst else null,
+            tvInitialFocusKey = if (isTv) tvInstalledKeys.firstOrNull() ?: tvBundledKeys.firstOrNull() ?: "plugins:url" else null,
             // 返回键向上不再显式指向列表末尾（那一项常在屏幕外，显式目标未组合时焦点会被卡住）。
             // 向下也交给默认空间搜索：列表滚动后首项可能已被回收，显式 FocusRequester 会失效。
             tvBackUp = null, tvBackDown = null,
@@ -248,6 +250,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                             val req = subscriptionFocus["inst:" + p.id]
                             SourceRow(if (p.type == "comic") ProfileIcons.manga else ProfileIcons.plugin, p.name, listOfNotNull(typeLabel(p.type), if (p.adult) "18+" else null),
                                 "v${p.version} · ${originLabel(p.origin)} · ${if (p.enabled) "已启用" else "已停用"}", p.enabled,
+                                anchorKey = "inst:" + p.id,
                                 focusRequester = if (isTv) req else null,
                                 focusUp = if (isTv && req != null) keyNeighbor(tvInstalledKeys, "inst:" + p.id, -1) else null,
                                 focusDown = if (isTv && req != null) keyNeighbor(tvInstalledKeys, "inst:" + p.id, +1) else null,
@@ -284,6 +287,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                         val req = subscriptionFocus["bund:" + m.id]
                         EntryRow(m.name, listOfNotNull(m.type?.label, if (m.adult) "18+" else null), when { inst == null -> "安装"; newer -> "更新"; else -> null },
                             sub = m.description, padded = true,
+                            anchorKey = "bund:" + m.id,
                             focusRequester = if (isTv && req != null) req else null,
                             focusUp = if (isTv && req != null) keyNeighbor(tvBundledKeys, "bund:" + m.id, -1) else null,
                             focusDown = if (isTv && req != null) keyNeighbor(tvBundledKeys, "bund:" + m.id, +1) else null) {
@@ -340,7 +344,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                             }
                             if (s.plugins.none { (it.adult != true || adult) && store.entryVisible(it.type, it.name, it.id) } &&
                                 s.cms.none { it.adult != true || adult }) {
-                                Text("该订阅仅包含已屏蔽的小说 / 音乐 / 漫画内容，不提供安装入口。",
+                                Text("该订阅仅包含已屏蔽的小说 / 漫画内容，不提供安装入口。",
                                     color = c.secondary, fontSize = if (isTv) 14.sp else 12.sp)
                             }
                             val missing = s.plugins.filter { e ->
@@ -366,7 +370,8 @@ fun PluginsScreen(onBack: () -> Unit) {
                                     val newer = inst != null && e.version != null && PluginManifest.compare(e.version!!, inst.version) > 0
                                     val action = when { inst == null -> "安装"; newer -> "更新"; else -> null }
                                     val focus = subscriptionFocus["$i:${s.url}:plugin:${e.id}"]
-                                    EntryRow(e.name, listOfNotNull(if (e.adult != false) "18+" else null), action,
+                                    EntryRow(e.name, listOfNotNull(e.type?.let { typeLabel(it) }, if (e.adult != false) "18+" else null), action,
+                                        anchorKey = "$i:${s.url}:plugin:${e.id}",
                                         focusRequester = if (isTv && action != null) focus else null) {
                                         run { describe(store.interpret(e.manifest, "订阅：" + s.url)) }
                                     }
@@ -376,6 +381,7 @@ fun PluginsScreen(onBack: () -> Unit) {
                                     val action = if (added) null else "添加"
                                     val focus = subscriptionFocus["$i:${s.url}:cms:${e.name}"]
                                     EntryRow("采集站 · " + e.name, emptyList(), action,
+                                        anchorKey = "$i:${s.url}:cms:${e.name}",
                                         focusRequester = if (isTv && action != null) focus else null) {
                                         run { val st = cms.add(e.name, e.api, e.adult ?: false, "订阅：" + s.url); "已添加采集站 ${st.name}" }
                                     }
@@ -395,7 +401,8 @@ fun PluginsScreen(onBack: () -> Unit) {
                         key(s.key) {
                             val req = subscriptionFocus["cms:" + s.key]
                             SourceRow(ProfileIcons.server, s.name, if (s.adult) listOf("18+") else emptyList(),
-                                "${runCatching { java.net.URI(s.api).host }.getOrNull() ?: ""} · ${s.categories.size} 个分类", s.enabled,
+                                "${runCatching { java.net.URI(s.api).host }.getOrNull() ?: ""} · ${cms.categoriesOf(s.key).size} 个分类", s.enabled,
+                                anchorKey = "cms:" + s.key,
                                 focusRequester = if (isTv) req else null,
                                 focusUp = if (isTv && req != null) keyNeighbor(tvCmsKeys, "cms:" + s.key, -1) else null,
                                 focusDown = if (isTv && req != null) keyNeighbor(tvCmsKeys, "cms:" + s.key, +1) else null,
@@ -506,12 +513,15 @@ fun PluginsScreen(onBack: () -> Unit) {
 @Composable
 private fun SourceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tags: List<String>, sub: String, on: Boolean,
     focusRequester: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null,
+    anchorKey: String? = null,
     onToggle: (Boolean) -> Unit, onRemove: () -> Unit) {
     val c = IdjThemeColors
     var menu by remember { mutableStateOf(false) }
     // TV 硬规定：整行一个焦点目标（OK 切换开/关，菜单键或 ⋯ 打开删除菜单）；手机端保持原交互不变。
     val isTv = LocalTvMode.current
     Row(Modifier.fillMaxWidth()
+        // 登记 mount：landing 候选 key（inst:/cms:）只认登记过的请求器，不登记会逐个白等满超时再抢焦。
+        .then(if (isTv && anchorKey != null && focusRequester != null) Modifier.tvFocusMount(anchorKey, focusRequester) else Modifier)
         .then(if (isTv && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .then(if (isTv && (focusUp != null || focusDown != null)) Modifier.focusProperties {
             if (focusUp != null) up = focusUp
@@ -544,13 +554,16 @@ private fun SourceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 @Composable
 private fun EntryRow(
     title: String, tags: List<String>, action: String?, sub: String? = null, padded: Boolean = false,
-    focusRequester: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null, onAction: () -> Unit,
+    focusRequester: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null,
+    anchorKey: String? = null, onAction: () -> Unit,
 ) {
     val c = IdjThemeColors
     // TV 硬规定：有动作的条目整行可聚焦可按（安装/更新/进设置），无动作的跳过；手机端不变。
     val isTv = LocalTvMode.current
     Row(Modifier.fillMaxWidth()
         .then(if (isTv && action != null) Modifier
+            // 登记 mount：landing 候选 key（bund:/订阅条目）只认登记过的请求器。
+            .then(if (anchorKey != null && focusRequester != null) Modifier.tvFocusMount(anchorKey, focusRequester) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(if (focusUp != null || focusDown != null) Modifier.focusProperties {
                 if (focusUp != null) up = focusUp
@@ -599,13 +612,15 @@ private fun InputDialog(
     app.iduanju.ui.components.GlassAlert(
         onDismiss, title, actions, message = hint,
         initialFocusRequester = if (isTv) if (initialText.isNotBlank()) addFocus else inputFocus else null,
+        // 输入框不在 actions 里：必须传它登记的 mount key，否则 DialogActions 找不到目标、初始焦点永不落。
+        initialFocusKey = if (isTv && initialText.isBlank()) "dialog:input" else null,
         content = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassTextField(
                 text, { text = it }, modifier = Modifier.weight(1f), placeholder = "https://…",
                 keyboardOptions = UrlKeyboard,
                 keyboardActions = KeyboardActions(onDone = { if (ready) onDone(text.trim()) }),
-                fieldModifier = if (isTv) Modifier.focusRequester(inputFocus).focusProperties { up = addFocus; down = scanFocus } else Modifier,
+                fieldModifier = if (isTv) Modifier.tvFocusMount("dialog:input", inputFocus).focusRequester(inputFocus).focusProperties { up = addFocus; down = scanFocus } else Modifier,
             )
             if (isTv) PlainIconButton(
                 Icons.Outlined.QrCodeScanner, "扫码导入", modifier = Modifier.focusRequester(scanFocus),
@@ -624,26 +639,37 @@ private fun CMSDialog(isTv: Boolean, onScan: () -> Unit, onDismiss: () -> Unit, 
     val apiFocus = remember { FocusRequester() }
     val scanFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+    val adultFocus = remember { FocusRequester() }
     GlassConfirm(
         onDismiss, "添加采集站", "添加", { onDone(name.trim(), api.trim(), adult) },
         confirmEnabled = isHttpUrl(api.trim()),
+        // 初始焦点落名称输入框（不在 actions 里，传登记的 mount key）。
+        initialFocusRequester = if (isTv) nameRequester else null,
+        initialFocusKey = if (isTv) "dialog:cms-name" else null,
+        // confirmFocus 必须真挂到「添加」动作上，否则名称框上键目标悬空、添加/取消遥控够不着。
+        cancelFocusRequester = if (isTv) cancelFocus else null,
+        confirmFocusRequester = if (isTv) confirmFocus else null,
+        actionsFocusUp = if (isTv) adultFocus else null,
+        actionsFocusDown = if (isTv) nameRequester else null,
         content = {
-            GlassTextField(name, { name = it }, label = "名称（可空）", fieldModifier = if (isTv) Modifier.focusRequester(nameRequester).focusProperties { up = confirmFocus; down = apiFocus } else Modifier)
+            GlassTextField(name, { name = it }, label = "名称（可空）", fieldModifier = if (isTv) Modifier.tvFocusMount("dialog:cms-name", nameRequester).focusRequester(nameRequester).focusProperties { up = confirmFocus; down = apiFocus } else Modifier)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassTextField(api, { api = it }, modifier = Modifier.weight(1f), label = "采集接口", placeholder = "https://…/api.php/provide/vod/", keyboardOptions = UrlKeyboard,
                     fieldModifier = if (isTv) Modifier.focusRequester(apiFocus).focusProperties { up = nameRequester; down = scanFocus } else Modifier)
                 if (isTv) PlainIconButton(Icons.Outlined.QrCodeScanner, "扫码导入", modifier = Modifier.focusRequester(scanFocus)
-                    .focusProperties { up = apiFocus; down = apiFocus }, onClick = onScan)
+                    .focusProperties { up = apiFocus; down = adultFocus }, onClick = onScan)
             }
-            CheckRow("成人站（解锁成人内容后才显示）", adult, { adult = it })
+            CheckRow("成人站（解锁成人内容后才显示）", adult, { adult = it },
+                modifier = if (isTv) Modifier.focusRequester(adultFocus).focusProperties { up = scanFocus; down = cancelFocus } else Modifier)
         },
     )
 }
 
 private fun isHttpUrl(value: String) = value.startsWith("https://") || value.startsWith("http://")
 
-private fun typeLabel(t: String) = when (t) { "video" -> "长视频"; "shortdrama" -> "短剧"; "comic" -> "漫画"; "live" -> "直播"; else -> t }
+private fun typeLabel(t: String) = when (t) { "video" -> "长视频"; "shortdrama" -> "短剧"; "comic" -> "漫画"; "live" -> "直播"; "music" -> "音乐"; else -> t }
 private fun originLabel(o: String) = when {
     o == "内置" -> "i短剧"; o == "paste" -> "粘贴"; o == "file" -> "文件"; o.startsWith("订阅：") -> "订阅"
     o.startsWith("https://") -> runCatching { java.net.URI(o).host }.getOrNull() ?: "网址"; else -> o

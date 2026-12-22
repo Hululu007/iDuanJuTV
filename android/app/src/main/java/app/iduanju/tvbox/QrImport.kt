@@ -105,11 +105,11 @@ class QrImportServer(
     private fun pageHtml(prefill: String = "") = """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>i短剧 · $title</title><style>
-        body{font-family:-apple-system,sans-serif;margin:0;padding:24px;background:#111317;color:#eef0f3}
+        body{font-family:-apple-system,sans-serif;margin:0;padding:24px;background:#141414;color:#f7f3ea}
         h2{font-size:18px;margin:0 0 16px}
-        input,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #393d42;border-radius:10px;background:#1c1f25;color:#eef0f3;font-size:16px;margin-bottom:12px}
-        button{width:100%;padding:13px;border:0;border-radius:12px;background:#8ab4ff;color:#0d1b36;font-size:16px;font-weight:600}
-        p{color:#adb5bf;font-size:13px;line-height:1.6}</style></head><body>
+        input,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #3a342c;border-radius:10px;background:#1f1f1f;color:#f7f3ea;font-size:16px;margin-bottom:12px}
+        button{width:100%;padding:13px;border:0;border-radius:12px;background:#ff7a1a;color:#1f1405;font-size:16px;font-weight:600}
+        p{color:#cfc8ba;font-size:13px;line-height:1.6}</style></head><body>
         <h2>推送到电视 · i短剧 · $title</h2>
         <form method="post" action="/qr/push?token=$token">
         <input name="url" placeholder="配置地址（http(s):// 或 clan://）" value="${esc(prefill)}">
@@ -123,10 +123,10 @@ class QrImportServer(
     private fun esc(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
     private fun doneHtml() = """
-        <meta charset="utf-8"><body style="font-family:-apple-system,sans-serif;background:#111317;color:#eef0f3;padding:24px">
+        <meta charset="utf-8"><body style="font-family:-apple-system,sans-serif;background:#141414;color:#f7f3ea;padding:24px">
         <p style="font-size:18px">✅ 已推送到电视</p>
-        <p style="color:#adb5bf;font-size:13px">电视已自动开始导入，扫码窗口会自动关闭。</p>
-        <p><a style="color:#8ab4ff" href="/qr?token=$token">继续添加</a></p></body>
+        <p style="color:#cfc8ba;font-size:13px">电视已自动开始导入，扫码窗口会自动关闭。</p>
+        <p><a style="color:#ff7a1a" href="/qr?token=$token">继续添加</a></p></body>
     """.trimIndent()
 
     companion object {

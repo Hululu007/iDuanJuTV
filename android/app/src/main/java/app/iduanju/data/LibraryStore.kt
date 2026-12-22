@@ -40,16 +40,32 @@ class LibraryStore(ctx: Context) {
     private val historyLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
     private val HOME_HISTORY = 24
     val history = mutableStateListOf<WatchProgress>()
-    val favorites = mutableStateMapOf<String, Triple<String, String, Long>>()
+    // 性能第一批-5：收藏延后解析。构造期（TV Ready 门禁内）不再解析 fav JSON，
+    // 首次真正访问 favorites（我的/收藏页/详情/备份/save）时才一次性补齐。
+    // 所有内部读写都走 favorites getter；save()/flush() 也经 getter 取数，
+    // 不会出现「收藏还没加载就被空表覆盖落盘」。
+    private val favoritesMap = mutableStateMapOf<String, Triple<String, String, Long>>()
+    private val favoritesLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
+    val favorites: MutableMap<String, Triple<String, String, Long>>
+        get() { ensureFavoritesLoaded(); return favoritesMap }
+
+    private val favoritesLock = Any()
+    private fun ensureFavoritesLoaded() {
+        if (favoritesLoaded.get()) return
+        synchronized(favoritesLock) {
+            if (favoritesLoaded.get()) return
+            runCatching {
+                val f = JSONObject(sp.getString("fav", "{}"))
+                f.keys().forEach { k -> f.getJSONObject(k).let { favoritesMap[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
+            }
+            favoritesLoaded.set(true)
+        }
+    }
     private val lineChoice = LinkedHashMap<String, String>()
     private val qualityChoice = LinkedHashMap<String, String>()
 
     init {
-        runCatching {
-            loadHistoryInto(history, take = HOME_HISTORY)
-            val f = JSONObject(sp.getString("fav", "{}"))
-            f.keys().forEach { k -> f.getJSONObject(k).let { favorites[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
-        }
+        runCatching { loadHistoryInto(history, take = HOME_HISTORY) }
         runCatching { readMap("lineChoice", lineChoice) }
         runCatching { readMap("qualityChoice", qualityChoice) }
     }
@@ -63,6 +79,8 @@ class LibraryStore(ctx: Context) {
     private fun saveSearch() { sp.edit().putString("search", JSONArray(searchHistory.toList()).toString()).apply() }
 
     val continueWatching: List<WatchProgress> get() { ensureHistoryLoaded(); return history.sortedByDescending { it.updatedAt } }
+    /** 全量历史快照（备份导出用）：先补齐延后解析的部分，避免只导出首页前 24 条。 */
+    fun fullHistory(): List<WatchProgress> { ensureHistoryLoaded(); return history.toList() }
     fun progress(sid: String): WatchProgress? { ensureHistoryLoaded(); return history.firstOrNull { it.seriesId == sid } }
 
     private fun loadHistoryInto(into: MutableList<WatchProgress>, take: Int) {
@@ -95,8 +113,8 @@ class LibraryStore(ctx: Context) {
         while (history.size > 200) history.removeAt(history.size - 1)
         save()
     }
-    fun clearHistory() { history.clear(); save() }
-    fun removeProgress(sid: String) { history.removeAll { it.seriesId == sid }; save() }
+    fun clearHistory() { historyLoaded.set(true); history.clear(); save() }
+    fun removeProgress(sid: String) { ensureHistoryLoaded(); history.removeAll { it.seriesId == sid }; save() }
     fun isFavorite(sid: String) = favorites.containsKey(sid)
     fun toggleFavorite(sid: String, title: String, cover: String) {
         val nowFavorite = favorites.remove(sid) == null
@@ -111,6 +129,7 @@ class LibraryStore(ctx: Context) {
     /** 云端观看历史合并：同一 seriesId 取 updatedAt 更新的一条，最多保留 200 条。 */
     fun mergeCloudWatchHistory(incoming: List<WatchProgress>) {
         if (incoming.isEmpty()) return
+        ensureHistoryLoaded()
         val byId = LinkedHashMap<String, WatchProgress>()
         for (p in history) byId[p.seriesId] = p
         for (p in incoming) {
@@ -173,6 +192,7 @@ class LibraryStore(ctx: Context) {
 
     /** 立即落盘（备份 / 迁移前调用），跳过 120ms 防抖。 */
     fun flush() {
+        ensureHistoryLoaded()
         pendingSave?.cancel()
         val a = JSONArray()
         history.forEach {
@@ -192,9 +212,13 @@ class LibraryStore(ctx: Context) {
             history.clear()
             historyLoaded.set(false)
             ensureHistoryLoaded()
-            favorites.clear()
-            val f = JSONObject(sp.getString("fav", "{}"))
-            f.keys().forEach { k -> f.getJSONObject(k).let { favorites[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
+            // 直接写底层 map 并标记已加载，避免 getter 先把旧收藏解析一遍再清掉。
+            synchronized(favoritesLock) {
+                favoritesMap.clear()
+                val f = JSONObject(sp.getString("fav", "{}"))
+                f.keys().forEach { k -> f.getJSONObject(k).let { favoritesMap[k] = Triple(it.optString("title"), it.optString("cover"), it.optLong("at")) } }
+                favoritesLoaded.set(true)
+            }
             searchHistory.clear()
             val s = JSONArray(sp.getString("search", "[]"))
             for (i in 0 until s.length()) searchHistory.add(s.getString(i))

@@ -31,7 +31,9 @@ class TvFocusP0RegressionContractTest {
     @Test
     fun await_verifiesOwnRequesterAcceptedFocus() {
         assertTrue("await 必须校验自己的请求器",
-            landing.contains("isMounted(key, requester) && runCatching { requester.requestFocus() }.isSuccess"))
+            landing.contains("isMounted(key, requester) && runCatching { requester.requestFocus() }.getOrDefault(false)"))
+        assertTrue("requestFocus 返回 false 不得报成功（假成功会让兜底落点永不执行）",
+            !landing.contains("requester.requestFocus() }.isSuccess"))
         assertTrue("超时必须用单调时钟，避免系统校时回拨导致无限轮询",
             landing.contains("System.nanoTime()") && !landing.contains("System.currentTimeMillis() + timeoutMs"))
     }
@@ -39,7 +41,8 @@ class TvFocusP0RegressionContractTest {
     @Test
     fun playerPanel_marksWasOpenBeforeAwait() {
         val body = TvRepo.methodBody(panels, "LaunchedEffect(open) {")
-        assertTrue("必须先算 shouldLand", body.contains("val shouldLand = opening && !wasOpen.value"))
+        assertTrue("必须先算 shouldLand（面板切换也要落点，频道面板除外）",
+            body.contains("val shouldLand = opening && open != PlayerPanel.Channels"))
         assertTrue("必须在 await 之前记账", body.indexOf("wasOpen.value = open != null") < body.indexOf("landing.await("))
     }
 

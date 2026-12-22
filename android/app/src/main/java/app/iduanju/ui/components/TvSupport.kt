@@ -63,7 +63,7 @@ fun isTelevision(context: Context): Boolean {
 val LocalTvMode = staticCompositionLocalOf { false }
 
 /** 电视上把字体整体放大的倍数（10-foot UI）：只动 sp，不动 dp 间距，布局不会被挤变形。 */
-const val TV_FONT_SCALE = 1.08f
+const val TV_FONT_SCALE = 1.12f
 
 /**
  * 遥控焦点高亮：聚焦时加一圈强调色描边并轻微放大。
@@ -83,11 +83,12 @@ fun Modifier.tvFocusHighlight(
     // 契约 R4：聚焦填充必须与默认填充可分辨——环色对浅色填充和深色面板很难同时达标，
     // 所以聚焦时把填充翻成主题色的浅色 wash，环用配对的主题色，两条独立线索同时成立。
     val focusedFill = c.accent.copy(alpha = fillAlpha)
-    // 三层焦点环的中圈与内圈：深色主题用纯白中圈 + 深黑内圈；浅色主题反过来，
-    // 保证同一套绘制在深色页面、浅色海报、白底选中行与绿色主按钮上都可分辨。
-    val midRing = if (c.dark) Color.White else c.bg
-    val innerRing = if (c.dark) Color.Black.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.92f)
-    val accentRing = c.accent
+    // 三层焦点环去纯白（炭灰橙光）：外暖橙光晕 + 中金橙实线 + 内深炭半透明分隔，
+    // 色值统一走 Theme 的 focusOuter/focusMid/focusInner token，深 / 浅主题各一份；
+    // 白环在浅色海报、白底选中行上会消失，暖橙 / 金橙 / 深炭靠明暗差在各底色上都可分辨。
+    val midRing = c.focusMid
+    val innerRing = c.focusInner
+    val accentRing = c.focusOuter
     val shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(radius)
     var focused by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (focused) scale else 1f, label = "tvFocusScale")
@@ -108,7 +109,7 @@ fun Modifier.tvFocusHighlight(
 
 /**
  * 远距离可辨的三层焦点环（绘制在内容层之上，不受内部 clip / background 遮挡）：
- * 外圈荧光强调色光晕 + 中圈高对比实线 + 内圈分隔线。
+ * 外圈暖橙光晕 + 中圈金橙实线 + 内圈深炭半透明分隔线（去纯白，见 Theme.focus* token）。
  * 只负责绘制，不创建焦点节点（契约 R2 / §8.14）。
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTvFocusRing(
@@ -236,7 +237,7 @@ fun TvActionChip(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    tint: Color = Color.White,
+    tint: Color = Color(0xFFF7F3EA),
     size: Dp = 36.dp,
     onClick: () -> Unit,
 ) {
@@ -244,7 +245,7 @@ fun TvActionChip(
     Box(
         modifier.size(size).clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.55f))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .border(1.dp, Color(0xFFFFB03A).copy(alpha = 0.45f), CircleShape)
             .pressClick(0.92f, label = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

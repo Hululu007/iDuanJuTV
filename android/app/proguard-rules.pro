@@ -19,6 +19,26 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 -dontwarn com.google.gson.**
 
+# TVBox 外部 jar 直接依赖宿主的 OkHttp / Okio / Jsoup / Kotlin 标准库与协程：
+# JarRuntime 注释承诺「gson, okhttp and jsoup come from the app」，但此前只 keep 了 catvod+gson，
+# R8 把 okhttp3 改名（OkHttpClient->u5.y）、org.jsoup 整个删除、kotlin 改名，
+# jar 站点一调用就 NoClassDefFoundError。以下依赖必须原名保留、不得裁剪。
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-dontwarn okhttp3.**
+-keep class okio.** { *; }
+-keep interface okio.** { *; }
+-dontwarn okio.**
+-keep class org.jsoup.** { *; }
+-keep interface org.jsoup.** { *; }
+-dontwarn org.jsoup.**
+-keep class kotlin.** { *; }
+-keep interface kotlin.** { *; }
+-dontwarn kotlin.**
+-keep class kotlinx.coroutines.** { *; }
+-keep interface kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**
+
 # ---------------------------------------------------------------------------
 # QuickJS（插件运行时）
 # wrapper AAR 自带 proguard.txt；这里双保险：JNI native 方法与 JS 反射入口。
@@ -31,6 +51,13 @@
 # ---------------------------------------------------------------------------
 -keep class com.chaquo.python.** { *; }
 -dontwarn com.chaquo.python.**
+# _idj_host.py 按类名 jclass('app.iduanju.tvbox.runtime.PyHost') 反射宿主，
+# R8 改名后 Python 站点 import base.spider 即失败（真机已撞）。宿主桥必须原名保留。
+-keep class app.iduanju.tvbox.runtime.PyHost { *; }
+-keep class app.iduanju.tvbox.runtime.PyRuntime { *; }
+# TVBox JAR / Python 桥按原名用 org.json，改名会让 Json/Mix 解析器恒无结果
+-keep class org.json.** { *; }
+-dontwarn org.json.**
 
 # ---------------------------------------------------------------------------
 # Media3 FFmpeg 扩展渲染器（DefaultRenderersFactory 按类名反射加载，软解兜底依赖它）

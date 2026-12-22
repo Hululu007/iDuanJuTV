@@ -37,7 +37,9 @@ class TvPlayerKeyContractTest {
         assertTrue(body.contains("KEYCODE_DPAD_DOWN -> { if (session.hasNext) session.next(); return true }"))
         assertTrue(body.contains("KEYCODE_DPAD_LEFT -> { session.switchSource(-1); return true }"))
         assertTrue(body.contains("KEYCODE_DPAD_RIGHT -> { session.switchSource(1); return true }"))
-        assertTrue(body.contains("(!session.live || ui.panel != null)"))
+        // 控制条显示时直播也必须放行方向键（否则除首焦「线路」外 chip 全不可达）；换台/切线路只在隐藏时拦截。
+        assertTrue(body.contains("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS) return false"))
+        assertTrue("直播不得再拦截已显示控制条的方向键", !body.contains("(!session.live || ui.panel != null)"))
         val session = TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerSession.kt")
         assertTrue(session.contains("fun switchSource(direction: Int = 1)"))
         assertTrue(session.contains("(lineIndex + direction).mod(lines.size)"))
@@ -101,7 +103,7 @@ class TvPlayerKeyContractTest {
     @Test
     fun visibleChromeGivesAllDpadAndOkEventsToFocusedControls() {
         indexOf("val tvChildOwnsFocus = ui.showChrome || ui.panel != null")
-        indexOf("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null)) return false")
+        indexOf("if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS) return false")
         assertTrue(TvRepo.read("android/app/src/main/java/app/iduanju/ui/player/PlayerScreen.kt").contains("private val TV_DPAD_KEYS = setOf"))
     }
 

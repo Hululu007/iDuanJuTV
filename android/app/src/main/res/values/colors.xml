@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#F95273</color>
+    <!-- 极简黑金图标：adaptive 背景哑光黑（保留不变） -->
+    <color name="ic_launcher_background">#111111</color>
+    <!-- 炭灰橙光品牌色：与 ui/theme/Theme.kt Dark.bg / accent 同值，启动图与扫码页引用口径 -->
+    <color name="idj_bg_charcoal">#141414</color>
+    <color name="idj_accent_orange">#FF7A1A</color>
+    <color name="idj_accent_gold_orange">#FFB03A</color>
 </resources>

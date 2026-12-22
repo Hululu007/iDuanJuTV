@@ -54,7 +54,7 @@ class TvLayoutContractTest {
     @Test
     fun profileGutters_tv24() {
         assertTrue("ProfileScreen padH 门控", profile.contains("val padH = if (isTv) 24.dp else 16.dp"))
-        assertTrue("GroupItem 24/16", profile.contains("Box(Modifier.padding(horizontal = if (isTv) 24.dp else 16.dp))"))
+        assertTrue("GroupItem 左24/16 右pagePadding", profile.contains("Box(Modifier.padding(start = if (isTv) 24.dp else 16.dp, end = LocalLayoutMetrics.current.pagePadding))"))
         assertTrue("ContinueShelf padH 门控", profile.contains("val padH = if (isTv) 24.dp else 16.dp"))
     }
 

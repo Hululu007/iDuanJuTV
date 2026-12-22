@@ -19,21 +19,46 @@ class TvMusicScreenContractTest {
     fun focusRingAndConfirmComeFromSharedComponents() {
         assertTrue("必须使用共享焦点环", screen.contains(".tvFocusHighlight("))
         assertTrue("必须使用共享遥控确认（含 280ms 防抖）", screen.contains(".tvRemoteClick("))
-        assertTrue("不得自造焦点环", !screen.contains("drawRoundRect(") && !screen.contains("onFocusChanged"))
-        assertTrue("不得自造确认键拦截（键位判断只能出现在榜单行左右切换）", Regex("KEYCODE_DPAD_CENTER").findAll(screen).count() == 1)
+        assertTrue("不得自造焦点环", !screen.contains("drawRoundRect("))
+        // onFocusChanged 只允许榜单卡「焦点即选中」一处观察，不绘制焦点环。
+        assertTrue("onFocusChanged 只许榜单卡选中观察", Regex("\\.onFocusChanged \\{" ).findAll(screen).count() == 1)
+        assertTrue("不得自造确认键拦截", Regex("KEYCODE_DPAD_CENTER").findAll(screen).count() == 0)
     }
 
     @Test
     fun directionRulesPrecedeFocusable() {
-        // 榜单行是唯一的自建焦点节点：focusProperties → tvFocusHighlight → onPreviewKeyEvent → focusable 顺序固定。
-        // 源码在 checkout 里可能是 CRLF，按归一化文本定位。
+        // 榜单卡：focusRequester → focusProperties → onFocusChanged → tvFocusHighlight → tvRemoteClick。
         val src = screen.replace("\r\n", "\n")
-        val start = src.indexOf(".then(if (hasCharts) Modifier.focusRequester(chartRowFocus) else Modifier)")
-        val end = src.indexOf(".focusable(enabled = hasCharts)", start)
-        assertTrue("榜单行必须显式绑定请求器", start >= 0 && end > start)
+        val start = src.indexOf("private fun ChartCard(")
+        val end = src.indexOf(".tvRemoteClick(onClick = onClick)", start)
+        assertTrue("榜单卡必须存在", start >= 0 && end > start)
         val chain = src.substring(start, end)
-        assertTrue("方向规则必须在 focusable 之前", chain.indexOf(".focusProperties {") in 0 until chain.indexOf(".tvFocusHighlight("))
-        assertTrue("焦点环必须在 focusable 之前", chain.indexOf(".tvFocusHighlight(") < chain.indexOf(".onPreviewKeyEvent"))
+        assertTrue("方向规则必须在焦点节点之前", chain.indexOf(".focusProperties {") in 0 until chain.indexOf(".tvFocusHighlight("))
+        assertTrue("焦点环必须在焦点节点之前", chain.indexOf(".tvFocusHighlight(") > chain.indexOf(".onFocusChanged"))
+    }
+
+    /** 修「焦点断链」：不得再有未挂节点的 firstRowFocus；下键目标必须走已组合节点兜底。 */
+    @Test
+    fun noDeadFocusTargets() {
+        assertTrue("firstRowFocus 断链请求器必须删除", !screen.contains("val firstRowFocus"))
+        assertTrue("榜单整行单焦点必须删除", !screen.contains("chartRowFocus"))
+        assertTrue("页签下键走 tabDownFocus", screen.contains("down = tabDownFocus()"))
+        assertTrue("空列表下键退迷你条", screen.contains("if (currentTracks().isNotEmpty()) listFocus else miniPlayFocus"))
+        assertTrue("歌单页签下键进歌单行", screen.contains("MusicTab.Playlists -> if (store.playlists.isNotEmpty()) playlistRowFocus"))
+    }
+
+    /** 榜单卡片化 + 曲目名次/音质/来源标 + 双列网格。 */
+    @Test
+    fun chartCardsAndTrackBadges() {
+        assertTrue("榜单逐卡焦点", screen.contains("focus = chartFocusOf(chart.id)"))
+        assertTrue("榜单横向滚动跟随", screen.contains("LazyRow("))
+        assertTrue("卡片显示来源与首数", screen.contains("chart.displaySourceLabel") && screen.contains("chart.tracks.size"))
+        assertTrue("卡片显示封面", screen.contains("chart.coverURLs"))
+        assertTrue("选中态填充+描边+加粗", screen.contains("c.accentSoft") && screen.contains("c.accentLine"))
+        assertTrue("曲目双列网格", screen.contains("GridCells.Fixed(2)"))
+        assertTrue("名次前三高亮", screen.contains("rank <= 3") && screen.contains("c.accentWarm"))
+        assertTrue("音质标", screen.contains("track.qualityLabel"))
+        assertTrue("来源标", screen.contains("track.sourceDisplayLabel"))
     }
 
     @Test
@@ -114,15 +139,10 @@ class TvMusicScreenContractTest {
     }
 
     @Test
-    fun discoverRowKeepsSingleChartFocusTarget() {
-        // 榜单仍是整行一个焦点目标：左右换榜 + 行尾右移到搜索，不允许子项各自聚焦。
-        val src = screen.replace("\r\n", "\n")
-        val start = src.indexOf(".then(if (hasCharts) Modifier.focusRequester(chartRowFocus) else Modifier)")
-        val end = src.indexOf(".focusable(enabled = hasCharts)", start)
-        assertTrue("榜单行必须有单一请求器", start >= 0 && end > start)
-        val chain = src.substring(start, end)
-        // 榜单行链上只允许这一个请求器；搜索 / 扫码 / 清除在它之后，属于独立焦点目标。
-        assertTrue("榜单行内部不得再出现请求器", Regex("""\.focusRequester\(""").findAll(chain).count() == 1)
+    fun discoverRowKeepsPerChartFocusTargets() {
+        // 榜单逐榜一个焦点目标（旧整行单焦点左右盲切已修），末页签右键仍直达搜索框。
+        assertTrue("逐榜请求器", screen.contains("val chartFocus = remember { mutableStateMapOf<String, FocusRequester>() }"))
+        assertTrue("焦点即选中", screen.contains("onFocused = { if (chart.id != selectedChartId) selectChart(chart.id) }"))
         assertTrue("末页签右键必须交给搜索框", screen.contains("right = if (i < tabFocus.lastIndex) tabFocus[i + 1] else searchFocus"))
     }
 
@@ -152,22 +172,18 @@ class TvMusicScreenContractTest {
         )
     }
 
-    /** 榜单行独立成行，只属于「发现」，且「上」键回搜索框。 */
+    /** 榜单行独立成行，只属于「发现」，卡片「上」键回搜索框、「下」键进曲目。 */
     @Test
     fun chartRowIsBelowTabsAndOwnedByDiscover() {
         val src = screen.replace("\r\n", "\n")
         val start = src.indexOf("// ── 榜单行（仅「发现」）")
-        val end = src.indexOf(".focusable(enabled = hasCharts)", start)
+        val end = src.indexOf("// ── 歌单选择行", start)
         assertTrue("榜单行必须存在", start >= 0 && end > start)
         val row = src.substring(start, end)
         assertTrue("榜单行只属于发现页签", row.contains("if (tab == MusicTab.Discover) {"))
-        assertTrue("榜单行「上」必须回搜索框", row.contains("up = searchFocus"))
-        // 行首新增「每日推荐 / 私人 FM」两个快捷入口，榜单本身仍只有一个请求器。
-        val chartStart = row.indexOf("// 榜单：整行一个焦点目标")
-        assertTrue("榜单区必须存在", chartStart >= 0)
-        val chart = row.substring(chartStart)
-        assertTrue("榜单区仍是单一焦点目标", Regex("""\.focusRequester\(""").findAll(chart).count() == 1)
-        assertTrue("榜单区必须绑定 chartRowFocus", chart.contains(".focusRequester(chartRowFocus)"))
+        assertTrue("榜单卡上回搜索框", row.contains("focusUp = searchFocus"))
+        assertTrue("榜单卡下进曲目首行/迷你条", row.contains("focusDown = listOrMiniFocus()"))
+        assertTrue("首卡左回私人 FM", row.contains("focusLeft = if (i == 0) quickFmFocus else null"))
     }
 
     // ── P2：设置页 / 每日推荐 / 私人 FM / 自动更新 ──────────────────────────────────────────
@@ -190,11 +206,10 @@ class TvMusicScreenContractTest {
         assertTrue("不得残留刷新请求器", !screen.contains("refreshFocus"))
     }
 
-    /** TV 版统一清除「刷新」图标：音乐页顶部栏、设置页订阅更新都不出现转圈刷新。 */
+    /** TV 版统一清除「刷新」图标：音乐页顶部栏不出现转圈刷新。 */
     @Test
     fun noRefreshIconInMusicScreen() {
         assertTrue("音乐页不得出现 Refresh 图标", !screen.contains("Icons.Filled.Refresh"))
-        assertTrue("订阅更新改用更新语义图标", screen.contains("Icons.Filled.SystemUpdate"))
     }
 
     @Test
@@ -203,10 +218,9 @@ class TvMusicScreenContractTest {
         val start = src.indexOf("private fun MusicTvSettingsDialog(")
         assertTrue("设置页必须存在", start >= 0)
         val body = src.substring(start)
-        assertTrue("启动自动更新开关", body.contains("autoUpdatePlugins"))
-        assertTrue("立即检查更新", body.contains("autoUpdateMusicPlugins()"))
-        assertTrue("音乐订阅扫码导入", body.contains("QrImportServer(title = \"添加音乐订阅\""))
-        assertTrue("推送后自动关闭扫码窗口", body.contains("qr = null"))
+        assertTrue("音乐设置不再单独设订阅入口", !body.contains("添加音乐订阅"))
+        assertTrue("音乐设置不再单独检查更新", !body.contains("autoUpdateMusicPlugins"))
+        assertTrue("空音源指向插件管理统一订阅", body.contains("idj 插件订阅里安装音乐插件"))
         assertTrue("已安装插件扫码登录", body.contains("PluginLoginDialog("))
         assertTrue("均衡器", body.contains("fx.pick(preset)"))
         assertTrue("睡眠定时", body.contains("setSleepTimer("))
@@ -222,13 +236,11 @@ class TvMusicScreenContractTest {
     }
 
     @Test
-    fun startupAutoUpdateRunsOnEntryOnly() {
-        assertTrue("进入音乐页才检查", screen.contains("store.autoUpdateMusicPluginsOnStart()"))
-        val store = TvRepo.read("android/app/src/main/java/app/iduanju/music/MusicModels.kt")
-        assertTrue("默认开启自动更新", store.contains("val autoUpdatePlugins: Boolean = true"))
-        assertTrue("自动更新在 IO 线程", store.contains("suspend fun autoUpdateMusicPluginsOnStart(): Int = withContext(Dispatchers.IO)"))
+    fun musicSubscriptionUnifiedInPluginManagement() {
+        assertTrue("音乐页不再单独检查订阅更新", !screen.contains("autoUpdateMusicPluginsOnStart"))
         val plugin = TvRepo.read("android/app/src/main/java/app/iduanju/plugin/PluginStore.kt")
-        assertTrue("只更新音乐类订阅", plugin.contains("fun autoUpdateMusicPlugins(): Int"))
-        assertTrue("复用同一把更新锁", plugin.contains("if (!autoUpdating.compareAndSet(false, true)) return -1"))
+        assertTrue("音乐专用更新函数已删除", !plugin.contains("fun autoUpdateMusicPlugins()"))
+        assertTrue("统一订阅自动更新覆盖音乐", plugin.contains("fun autoUpdateInstalledFromSubscriptions()"))
+        assertTrue("启动统一自动更新", plugin.contains("scheduleAutoUpdateOnStart()"))
     }
 }

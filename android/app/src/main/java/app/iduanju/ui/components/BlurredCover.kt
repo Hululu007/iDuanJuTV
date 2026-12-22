@@ -50,20 +50,24 @@ internal class SoftBlur(private val radius: Int = 4) : Transformation {
 }
 
 /**
- * Blurred cover backdrop: a 48×64 decode softened by [SoftBlur] and upscaled by the GPU. The sharp cover the user just
+ * Blurred cover backdrop: a tiny decode softened by [SoftBlur] and upscaled by the GPU. The sharp cover the user just
  * tapped stands in from the memory cache until it is ready, so a page never opens on a blank header.
+ *
+ * 性能第一批-2：TV 不再按 posterWidthPx*2（480/720/1080 宽、无模糊）解码整张封面当背景——
+ * 背景只呈现色块，改与手机同路的小图 + 一次性模糊，按档位 96/120/160px 宽（高 = 宽*4/3）。
+ * HIGH 档单张背景位图从约 1080×1440×4B≈6.2MB 降到 160×213×4B≈0.14MB，首页 hero/详情/下一集
+ * 背景常驻与 Crossfade 双份时内存削减最明显；放大由 GPU 双线性完成，观感仍是柔和色块。
  */
 @Composable
 fun BlurredCover(url: String?, modifier: Modifier = Modifier, alpha: Float = 1f) {
     val ctx = LocalContext.current
     val isTv = LocalTvMode.current
-    // P1：TV 背景大图按设备档位限制解码宽度，避免把整张封面原图解码进内存。
-    // LOW/MEDIUM/HIGH 对应 posterWidthPx*2 = 480/720/1080；手机保持 48×64 小图 + 一次性模糊。
-    val tvCap = if (isTv) DevicePerformanceProfile.current(ctx).posterWidthPx * 2 else 0
-    val req = remember(url, isTv) {
-        ImageRequest.Builder(ctx).data(url).apply {
-            if (!isTv) size(48, 64).transformations(SoftBlur()) else size(tvCap)
-        }.memoryCacheKey("blur:$isTv:$url")
+    val widthPx = if (isTv) DevicePerformanceProfile.current(ctx).blurredBackdropWidthPx else 48
+    val req = remember(url, isTv, widthPx) {
+        ImageRequest.Builder(ctx).data(url)
+            .size(widthPx, widthPx * 4 / 3)
+            .transformations(SoftBlur())
+            .memoryCacheKey("blur:$widthPx:$url")
             .apply { if (!url.isNullOrEmpty()) placeholderMemoryCacheKey(url) }.build()
     }
     AsyncImage(req, null, modifier, contentScale = ContentScale.Crop, alpha = alpha, filterQuality = FilterQuality.Medium)

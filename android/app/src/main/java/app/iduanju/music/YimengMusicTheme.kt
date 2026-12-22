@@ -62,27 +62,28 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 100% Faithful Yimeng Visual DNA tokens for Compose (1:1 parity with `YimengDesignKit.swift`).
- * OLED black `#0A0A0C`, surgical acid-lime `#C8F542`, doodle pink `#FF5FA8`, warm paper `#F7F1E6`,
- * monochrome white CTAs, dashed hand-drawn borders, scribble tabs, and 33⅓ rpm vinyl platter.
+ * 音乐主题并入炭灰橙光：色值统一走 IdjThemeColors token（炭灰近黑底 + 暖橙 + 金橙），
+ * 不再自带一套蓝黑 / 荧光色；Lime/Pink 为旧名常量（Canvas 绘制期不可读 CompositionLocal），
+ * 取深色 token 的金橙 / 暖橙，与 Theme.Dark.accentWarm/accent 同值，改主题时同步。
  */
 object YMColors {
-    val Lime = Color(0xFFC8F542)
-    val LimeLight = Color(0xFF3E6F00)
-    val Pink = Color(0xFFFF5FA8)
-    val PaperBg = Color(0xFFF7F1E6)
-    val PaperInk = Color(0xFF1A1916)
-    val PaperMuted = Color(0xFF6B6559)
+    val Lime = Color(0xFFFFB03A)
+    val LimeLight = Color(0xFF8F5A06)
+    val Pink = Color(0xFFFF7A1A)
+    val PaperBg = Color(0xFFFAF6EF)
+    val PaperInk = Color(0xFF211A12)
+    val PaperMuted = Color(0xFF6B5D4A)
 
     val dark: Boolean @Composable get() = IdjThemeColors.dark
-    val base: Color @Composable get() = if (dark) Color(0xFF0A0A0C) else Color(0xFFF6F5F1)
-    val card: Color @Composable get() = if (dark) Color(0xFF141418) else Color(0xFFFFFFFF)
-    val fill: Color @Composable get() = if (dark) Color(0x12FFFFFF) else Color(0x0D000000)
-    val fg: Color @Composable get() = if (dark) Color(0xFFFAFAFC) else Color(0xFF141417)
-    val secondary: Color @Composable get() = if (dark) Color(0xFF9E9EA8) else Color(0xFF63636D)
-    val tertiary: Color @Composable get() = if (dark) Color(0xFF63636E) else Color(0xFF93939E)
-    val border: Color @Composable get() = if (dark) Color(0x24FFFFFF) else Color(0x1E000000)
-    val accent: Color @Composable get() = if (dark) Lime else LimeLight
+    val base: Color @Composable get() = IdjThemeColors.bg
+    val card: Color @Composable get() = IdjThemeColors.surface
+    val fill: Color @Composable get() = IdjThemeColors.glass
+    val fg: Color @Composable get() = IdjThemeColors.text
+    val secondary: Color @Composable get() = IdjThemeColors.secondary
+    val tertiary: Color @Composable get() = IdjThemeColors.tertiary
+    // 白描边修复：边框走金橙 cardBorder token，不再纯白 alpha。
+    val border: Color @Composable get() = IdjThemeColors.cardBorder
+    val accent: Color @Composable get() = IdjThemeColors.accentWarm
 }
 
 /** Yimeng signature dashed-border wobbly card. */
@@ -329,7 +330,7 @@ fun YMDreamField(
         label = "dreamDim",
     )
     val glowScale = if (isPlaying) 1f else 0.72f
-    Box(modifier.fillMaxSize().background(Color(0xFF0A0A0C))) {
+    Box(modifier.fillMaxSize().background(Color(0xFF141414))) {
         if (coverURL.isNotBlank()) {
             AsyncImage(
                 model = coverURL,
@@ -359,7 +360,7 @@ fun YMDreamField(
                         radius = (w * 0.68f).coerceAtLeast(1f),
                     )
                     val scrimBrush = Brush.verticalGradient(
-                        listOf(Color(0x880A0A0C), Color(0x550A0A0C), Color(0xE60A0A0C)),
+                        listOf(Color(0x88141414), Color(0x55141414), Color(0xE6141414)),
                     )
                     onDrawBehind {
                         drawCircle(brush = limeBrush, center = limeCenter, radius = w * 0.72f, alpha = glowScale)
@@ -372,7 +373,7 @@ fun YMDreamField(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = dimAlpha }
-                .background(Color(0xFF0A080E)),
+                .background(Color(0xFF141414)),
         )
     }
 }
@@ -413,7 +414,7 @@ fun YMDoodleCoverHalo(coverURL: String, isPlaying: Boolean, size: Dp = 250.dp, c
             corner = 26.dp,
             modifier = coverModifier
                 .size(size)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp)),
+                .border(1.dp, YMColors.Lime.copy(alpha = 0.35f), RoundedCornerShape(26.dp)),
         )
     }
 }
@@ -440,13 +441,13 @@ fun YMVinylTurntable(coverURL: String, isPlaying: Boolean, size: Dp = 280.dp, co
             val r = this.size.minDimension / 2f
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color(0xFF1F1F25), Color(0xFF0E0E12), Color(0xFF1A1A20), Color(0xFF09090C)),
+                    listOf(Color(0xFF262626), Color(0xFF141414), Color(0xFF1F1F1F), Color(0xFF0F0F0F)),
                 ),
                 radius = r,
             )
             for (i in 1..6) {
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.05f),
+                    color = YMColors.Lime.copy(alpha = 0.07f),
                     radius = r * (0.44f + i * 0.08f),
                     style = Stroke(width = 0.8.dp.toPx()),
                 )
@@ -463,14 +464,14 @@ fun YMVinylTurntable(coverURL: String, isPlaying: Boolean, size: Dp = 280.dp, co
             modifier = coverModifier
                 .size(size * 0.44f)
                 .graphicsLayer { rotationZ = angleState?.value ?: 0f }
-                .border(2.dp, Color(0xFF0A0A0C), CircleShape),
+                .border(2.dp, Color(0xFF141414), CircleShape),
         )
         Box(
             Modifier
                 .size(12.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF0A0A0C))
-                .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                .background(Color(0xFF141414))
+                .border(1.5.dp, YMColors.Lime.copy(alpha = 0.55f), CircleShape),
         )
     }
 }

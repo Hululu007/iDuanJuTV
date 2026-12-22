@@ -25,6 +25,11 @@ class TvFocusLandingSweepContractTest {
     private val live = read("ui/player/PlayerLive.kt")
     private val chrome = read("ui/player/PlayerChrome.kt")
     private val search = read("ui/search/SearchScreen.kt")
+    private val library = read("ui/library/LibraryListScreen.kt")
+    private val actor = read("ui/profile/ActorProfileScreen.kt")
+    private val plugins = read("ui/profile/PluginsScreen.kt")
+    private val board = read("ui/category/BoardScreen.kt")
+    private val hub = read("tvbox/TVBoxHubScreen.kt")
 
     @Test
     fun profile_landsOnPluginRowByMountWait() {
@@ -36,7 +41,8 @@ class TvFocusLandingSweepContractTest {
     @Test
     fun subPage_and_dialogs_useMountWait() {
         assertTrue("子页：等初始焦点挂载", kit.contains("landing.await(initialKey, initialFocus)"))
-        assertTrue("子页：返回键登记挂载 key", kit.contains("tvFocusMount(\"settings:back\", tvFocus)"))
+        assertTrue("子页：没传内容落点时不得白等返回键（TV 不渲染返回三角）",
+            kit.contains("if (!isTv || initialFocus == null || initialKey == null) return@LaunchedEffect"))
         assertTrue("站点验证：等「完成」挂载", verify.contains("landing.await(\"site-verify:done\", doneFocus)"))
         assertTrue("插件登录：等「关闭」挂载", login.contains("landing.await(\"plugin-login:close\", closeFocus)"))
         assertTrue("弹窗动作：等目标按钮挂载", overlays.contains("landing.await(key, target, timeoutMs = 800)"))
@@ -65,6 +71,19 @@ class TvFocusLandingSweepContractTest {
         assertTrue("搜索框登记挂载 key", search.contains("tvFocusMount(\"search:input\", focusRequester)"))
         assertTrue("电视不弹软键盘", search.contains("if (ok && !tvSearch) runCatching { keyboard?.show() }"))
         assertTrue("搜索不得恢复 delay(80) 盲请求", !search.contains("delay(80)"))
+    }
+
+    @Test
+    fun libraryActorCmsDialog_landAndMarginsCloseOut() {
+        assertTrue("收藏/历史：首项落点走 landing", library.contains("landing.await(\"library:\$kind:first\", firstFocus)"))
+        assertTrue("收藏/历史：首项登记挂载 key", library.contains("tvFocusMount(\"library:\$kind:first\", firstFocus)"))
+        assertTrue("演员页：作品首项落点走 landing", actor.contains("landing.await(\"actor:first\", firstFocus)"))
+        assertTrue("演员页：作品首项登记挂载 key", actor.contains("tvFocusMount(\"actor:first\", firstFocus)"))
+        assertTrue("CMS弹窗：confirmFocus 真挂添加动作", plugins.contains("confirmFocusRequester = if (isTv) confirmFocus else null"))
+        assertTrue("CMS弹窗：成人站勾选在焦点链上", plugins.contains("down = cancelFocus"))
+        assertTrue("Board边距收口 pagePadding", board.contains("start = metrics.pagePadding, end = metrics.pagePadding"))
+        assertTrue("Hub边距收口 rootStart/pagePadding", hub.contains("start = hubMetrics.rootStartPadding, end = hubMetrics.pagePadding") &&
+            hub.contains("start = metrics.rootStartPadding, end = metrics.pagePadding"))
     }
 
     @Test

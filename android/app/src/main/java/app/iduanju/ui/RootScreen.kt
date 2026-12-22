@@ -380,7 +380,7 @@ fun RootScreen(initialRoute: String? = null) {
 private suspend fun awaitFirstContentReady() {
     withFrameNanos { }
     // 首帧之后多等几帧，让首页布局与第一屏请求先跑起来；低端盒子不必等满 30 帧。
-    val frames = if (app.iduanju.performance.DevicePerformanceProfile.currentOrHigh().lowEnd) 6 else 30
+    val frames = 6 // 原非低端等 30 帧（约 500ms）才启动预热，插件首页反而更慢；6 帧足够首帧落定
     repeat(frames) { withFrameNanos { } }
 }
 

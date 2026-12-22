@@ -132,7 +132,8 @@ fun WebDAVSyncScreen(onBack: () -> Unit) {
 
     // WebDAV 局部启用遥控模式，不改变应用其他页面的焦点行为。
     CompositionLocalProvider(LocalTvMode provides remoteWebDav) {
-    SettingsPage("WebDAV 多端同步", onBack, tvInitialFocus = if (remoteWebDav) serverFocus else null) {
+    SettingsPage("WebDAV 多端同步", onBack, tvInitialFocus = if (remoteWebDav) serverFocus else null,
+        tvInitialFocusKey = if (remoteWebDav) "webdav:server" else null) {
         Row(
             Modifier.fillMaxWidth().dsCard(20.dp).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,

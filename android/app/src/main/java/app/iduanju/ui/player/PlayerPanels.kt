@@ -68,7 +68,7 @@ import app.iduanju.ui.theme.IdjDarkColors
 import com.kyant.backdrop.Backdrop
 
 /** TV：当前面板首个可聚焦容器的焦点请求器，由 [PanelHost] 提供，面板内部首项挂接。 */
-private val LocalPanelFirstFocus = staticCompositionLocalOf { FocusRequester() }
+internal val LocalPanelFirstFocus = staticCompositionLocalOf { FocusRequester() }
 
 /**
  * The one settings sheet: 选集 / 倍速 / 画质 / 音轨字幕 / 更多 / 弹幕设置 / 频道. Tablets get a centred floating glass
@@ -89,8 +89,10 @@ internal fun BoxScope.PanelHost(
     LaunchedEffect(open) {
         // 先记账再等待：await 会挂起 800ms，若面板在等待期内关闭，effect 被取消，
         // 旧写法里「await 之后才写 wasOpen」会把 true 留下来，下次打开就永久跳过落点。
+        // 面板之间切换（如更多 → 弹幕设置）同样要落点：旧面板首项卸载后焦点无处安放，
+        // 只在「关闭 → 打开」落点会让弹幕滑杆等控件在遥控下不可达。频道面板走自己的当前行落点。
         val opening = open != null
-        val shouldLand = opening && !wasOpen.value
+        val shouldLand = opening && open != PlayerPanel.Channels
         wasOpen.value = open != null
         if (shouldLand) landing.await("player-panel:first", panelFirstFocus, timeoutMs = 800)
     }

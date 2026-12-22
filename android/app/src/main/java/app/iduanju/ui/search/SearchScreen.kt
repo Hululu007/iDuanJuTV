@@ -259,7 +259,7 @@ fun SearchScreen(
     val density = LocalDensity.current
     var topBarH by remember { mutableStateOf(58.dp) }
     // The keyboard is handled by imePadding (layout phase); reading its inset here would recompose every frame.
-    val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+    val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (isTv) metrics.pageVerticalPadding else 24.dp
     val cols = metrics.posterCols
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     val openFromList: (String) -> Unit = { sid ->
@@ -276,15 +276,15 @@ fun SearchScreen(
                     val grid = vm.grid
                     LaunchedEffect(grid, items.size) {
                         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-                            if (hasMore && !loading && last >= items.size - 4) loadMore(false)
+                            if (hasMore && !loading && last >= items.size - 12) loadMore(false)
                         }
                     }
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(cols),
                         modifier = Modifier.fillMaxSize(),
                         state = grid,
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topBarH + 8.dp, bottom = bottomPad),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = topBarH + 8.dp, bottom = bottomPad),
+                        horizontalArrangement = Arrangement.spacedBy(metrics.posterGridGap),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         items(items, key = { it.seriesId + "|" + it.title }, contentType = { "poster" }) { s -> HomePosterCard(s, openFromList) }
@@ -372,7 +372,7 @@ fun SearchScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(start = metrics.rootStartPadding, end = metrics.pagePadding)
                     .padding(top = 6.dp, bottom = if (sources.size > 1) 6.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -439,7 +439,7 @@ fun SearchScreen(
                 val strip = rememberLazyListState()
                 val active = sources.indexOfFirst { it.first == source }
                 LaunchedEffect(active) { if (active >= 0) strip.animateScrollToItem((active - 1).coerceAtLeast(0)) }
-                LazyRow(state = strip, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(state = strip, contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(sources, key = { it.first }, contentType = { "chip" }) { (id, name) ->
                         OptionChip(name, id == source, minHeight = 34.dp) {
                             if (id != source) {
@@ -507,7 +507,7 @@ private fun SearchLandingContent(
         columns = GridCells.Fixed(metrics.wideCardCols),
         modifier = Modifier.fillMaxSize(),
         state = grid,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = topPadding, bottom = bottomPadding),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -520,7 +520,7 @@ private fun SearchLandingContent(
                             GlassTextButton("完成", color = c.text) { onEditToggle(false) }
                         } else PlainIconButton(Icons.Outlined.Delete, "编辑历史", tint = c.secondary, iconSize = 20.dp) { onEditToggle(true) }
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(modifier = Modifier.offset(x = (-4).dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                         items(history, key = { it }, contentType = { "chip" }) { term ->
                             SearchChip(term, badge = null, removable = editing, Modifier.animateItem()) {
                                 if (editing) onRemoveHistory(term) else onPick(term)
@@ -535,7 +535,7 @@ private fun SearchLandingContent(
             item("discover", full, "chips") {
                 Column {
                     SectionTitle("搜索发现") { PlainIconButton(Icons.Rounded.Sync, "换一批", tint = c.secondary, iconSize = 20.dp, onClick = onRefreshSeed) }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(modifier = Modifier.offset(x = (-4).dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                         itemsIndexed(discover, contentType = { _, _ -> "chip" }) { i, title ->
                             SearchChip(title, badge = when (i) { 0 -> "热"; 1 -> "荐"; else -> null }, removable = false) { onPick(title) }
                         }
@@ -602,7 +602,7 @@ private fun SearchSuggestionsList(
                 Modifier
                     .fillMaxWidth()
                     .pressClick(0.98f) { onSubmit(query) }
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding, top = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -619,7 +619,7 @@ private fun SearchSuggestionsList(
                     Text("当前片源：$sourceLabel", color = c.secondary, fontSize = 12.sp)
                 }
             }
-            Hairline(Modifier.padding(horizontal = 16.dp))
+            Hairline(Modifier.padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding))
         }
 
         items(histHits, key = { "h_$it" }, contentType = { "history" }) { h ->
@@ -628,7 +628,7 @@ private fun SearchSuggestionsList(
                     .fillMaxWidth()
                     .pressClick(0.98f) { onSubmit(h) }
                     .heightIn(min = 48.dp)
-                    .padding(start = 16.dp, end = 4.dp),
+                    .padding(start = LocalLayoutMetrics.current.rootStartPadding, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -645,7 +645,7 @@ private fun SearchSuggestionsList(
                     color = c.secondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding, top = 12.dp, bottom = 4.dp),
                 )
             }
             items(hotHits, key = { "s_${it.seriesId}" }, contentType = { "hot" }) { s ->
@@ -656,7 +656,7 @@ private fun SearchSuggestionsList(
                             app.iduanju.data.Catalog.rememberPreview(s.seriesId, s.title, s.cover)
                             onOpenDetail(s.seriesId)
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(start = LocalLayoutMetrics.current.rootStartPadding, end = LocalLayoutMetrics.current.pagePadding, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

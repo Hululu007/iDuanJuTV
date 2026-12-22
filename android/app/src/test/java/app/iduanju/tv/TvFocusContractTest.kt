@@ -73,7 +73,7 @@ class TvFocusContractTest {
         assertTrue("内圈必须有分隔线", ring.contains("color = inner"))
         val body = TvRepo.methodBody(support, "fun Modifier.tvFocusHighlight")
         assertTrue("焦点环必须由三层绘制函数统一画", body.contains("drawTvFocusRing("))
-        assertTrue("中圈 / 内圈颜色必须按主题明暗切换", body.contains("if (c.dark) Color.White else c.bg"))
+        assertTrue("三层环去纯白：外暖橙 / 中金橙 / 内深炭走 focus* token", body.contains("c.focusOuter") && body.contains("c.focusMid") && body.contains("c.focusInner") && !body.contains("Color.White"))
     }
 
     @Test

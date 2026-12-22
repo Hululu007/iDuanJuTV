@@ -1,6 +1,10 @@
 package app.iduanju.data
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.iduanju.ui.theme.IdjThemeStyle
 
 /** Public hygiene: optional player device override "did,iid" — never hard-coded. */
 class SettingsStore(ctx: Context) {
@@ -33,6 +37,19 @@ class SettingsStore(ctx: Context) {
     var playbackCacheMB: Int
         get() = sp.getInt("playbackCacheMB", 600).coerceIn(100, 2000)
         set(v) { sp.edit().putInt("playbackCacheMB", v.coerceIn(100, 2000)).apply() }
+
+    /** 长视频字节预算预缓冲（上游 U17，独立磁盘池 LongVideoCache 2 GB LRU）。 */
+    var longVideoPrefetchMB: Int
+        get() = app.iduanju.core.playback.PrefetchSettings.sanitize(sp.getInt(app.iduanju.core.playback.PrefetchSettings.KEY, app.iduanju.core.playback.PrefetchSettings.DEFAULT_MB))
+        set(v) { sp.edit().putInt(app.iduanju.core.playback.PrefetchSettings.KEY, app.iduanju.core.playback.PrefetchSettings.sanitize(v)).apply() }
+
+    /** 主题风格（炭灰橙光 / Liquid Glass），切换即时生效并持久化。 */
+    var themeStyle: IdjThemeStyle by mutableStateOf(IdjThemeStyle.fromId(sp.getString("ui.themeStyle", null)))
+        private set
+    fun updateThemeStyle(style: IdjThemeStyle) {
+        themeStyle = style
+        sp.edit().putString("ui.themeStyle", style.id).apply()
+    }
 
     var danmakuArea: Float
         get() = sp.getFloat("danmakuArea", 1f / 3f)

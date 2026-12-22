@@ -18,7 +18,7 @@ class PluginStore(private val ctx: Context,
     // Injectable only as an app-code dependency for deterministic native storage tests.
     // Production callers keep the HTTPS/NetGuard/capped downloader below.
     private val subscriptionLoader: (String) -> String = { download(it) },
-    /** TV 端启用「小说 / 音乐 / 漫画订阅屏蔽」；手机 / 平板保持原有安装入口。 */
+    /** TV 端启用「小说 / 漫画订阅屏蔽」；手机 / 平板保持原有安装入口。 */
     private val tvMode: Boolean = false,
 ) {
     data class Installed(val id: String, val name: String, val type: String, val adult: Boolean, val version: String, val enabled: Boolean, val origin: String) {
@@ -97,7 +97,7 @@ class PluginStore(private val ctx: Context,
 
     fun visible(adultUnlocked: Boolean) = plugins.filter { it.enabled && (!it.adult || adultUnlocked) }
 
-    /** 订阅条目 / 推荐插件是否展示安装入口（TV 端过滤小说 / 音乐 / 漫画）。 */
+    /** 订阅条目 / 推荐插件是否展示安装入口（TV 端过滤小说 / 漫画）。 */
     fun entryVisible(type: String?, name: String? = null, id: String? = null): Boolean =
         !tvMode || subscriptionEntryVisible(type, name, id)
 
@@ -183,7 +183,7 @@ class PluginStore(private val ctx: Context,
 
     /**
      * 音乐类 idj1 插件（type = "music"）。
-     * 电视端不在通用插件管理里展示音乐订阅，但「音乐 → 音源设置」需要能枚举它们。
+     * 订阅与启停统一在通用插件管理（idj 插件订阅）；这里供音乐页枚举已启用音源。
      */
     fun musicPlugins(capability: String? = null): List<Installed> = plugins.filter {
         it.enabled && it.type == "music" && (capability == null || hasCapability(it.id, capability))
@@ -323,7 +323,7 @@ class PluginStore(private val ctx: Context,
 
     /**
      * 启动时自动检查订阅并更新「已安装」的插件（不自动安装新插件）。
-     * 只拉取与版本比较，失败保留旧版本；小说 / 音乐 / 漫画类订阅条目在电视端跳过。
+     * 只拉取与版本比较，失败保留旧版本；小说 / 漫画类订阅条目在电视端跳过。
      * 返回更新的插件数量；已有更新任务在跑时返回 -1。
      */
     private val autoUpdating = AtomicBoolean(false)
@@ -359,51 +359,6 @@ class PluginStore(private val ctx: Context,
             for ((manifestUrl, subUrl) in pending) {
                 val bundle = runCatching { downloadBundle(manifestUrl) }.getOrNull() ?: continue
                 runCatching { install(bundle, "订阅更新：" + subUrl); updated++ }
-            }
-            return updated
-        } finally {
-            autoUpdating.set(false)
-        }
-    }
-
-    /**
-     * 只更新「音乐类」idj1 插件订阅（电视音乐页的订阅管理专用）。
-     *
-     * 与 [autoUpdateInstalledFromSubscriptions] 共用同一把锁与同一套「只更新已安装」规则，
-     * 区别只在过滤条件：这里只处理 `type == "music"` 的订阅条目，不碰视频 / 漫画订阅。
-     * 返回实际更新的插件数量；已有更新任务在跑时返回 -1。
-     */
-    fun autoUpdateMusicPlugins(): Int {
-        if (!autoUpdating.compareAndSet(false, true)) return -1
-        try {
-            val snapshot = onMain { subscriptions.toList() }
-            if (snapshot.isEmpty()) return 0
-            val installed = onMain { plugins.associate { it.id to it.version } }
-            val freshSubs = ArrayList<Pair<String, PluginSubscription>>(snapshot.size)
-            val pending = ArrayList<String>()
-            for (s in snapshot) {
-                val fresh = runCatching { PluginSubscription.apply(subscriptionLoader(s.url), s.url) }
-                    .getOrElse { s.copy(error = (it as? PluginException)?.friendly ?: it.message) }
-                freshSubs += s.url to fresh
-                if (fresh.error != null) continue
-                for (e in fresh.plugins) {
-                    if (e.type?.trim()?.lowercase() != "music") continue
-                    val current = installed[e.id] ?: continue
-                    val v = e.version
-                    if (v != null && PluginManifest.compare(v, current) > 0) pending += e.manifest
-                }
-            }
-            onMain {
-                for ((url, f) in freshSubs) {
-                    val i = subscriptions.indexOfFirst { it.url == url }
-                    if (i >= 0) subscriptions[i] = f
-                }
-                saveSubs()
-            }
-            var updated = 0
-            for (manifestUrl in pending) {
-                val bundle = runCatching { downloadBundle(manifestUrl) }.getOrNull() ?: continue
-                runCatching { install(bundle, "音乐订阅更新"); updated++ }
             }
             return updated
         } finally {
@@ -512,11 +467,11 @@ class PluginStore(private val ctx: Context,
             "accountProfile", "accountLogout", "accountHistory", "accountReportProgress",
             "accountFavorites", "accountSetFavorite",
         )
-        /** 电视端屏蔽的订阅插件类型：小说 / 音乐 / 漫画（不在插件管理里展示安装入口）。 */
-        private val HIDDEN_SUBSCRIPTION_TYPES = setOf("novel", "music", "comic", "book", "audio", "rss")
-        private val HIDDEN_NAME_HINTS = listOf("小说", "聽書", "听书", "音乐", "音樂", "漫画", "漫畫")
-        private val HIDDEN_NAME_WORDS = Regex("(?i)(?:^|[^a-z])(novel|music|comic|manga|audio|book|rss)(?:[^a-z]|$)")
-        private val HIDDEN_ID_WORDS = Regex("(?i)(?:^|[._-])(novel|music|comic|manga|audio|book|rss)(?:[._-]|$)")
+        /** 电视端屏蔽的订阅插件类型：小说 / 漫画（不在插件管理里展示安装入口）。 */
+        private val HIDDEN_SUBSCRIPTION_TYPES = setOf("novel", "comic", "book", "audio", "rss")
+        private val HIDDEN_NAME_HINTS = listOf("小说", "聽書", "听书", "漫画", "漫畫")
+        private val HIDDEN_NAME_WORDS = Regex("(?i)(?:^|[^a-z])(novel|comic|manga|audio|book|rss)(?:[^a-z]|$)")
+        private val HIDDEN_ID_WORDS = Regex("(?i)(?:^|[._-])(novel|comic|manga|audio|book|rss)(?:[._-]|$)")
         /**
          * 订阅条目 / 推荐插件是否应展示安装入口。
          * 有显式 type 时以 type 为准；老订阅没有 type 时用名称 / id 关键字兜底。

@@ -69,7 +69,9 @@ Pornhub / YouPorn / RedTube (mediaDefinitions) were cross-checked against its ex
   (BSD-3-Clause), charset-normalizer (MIT), lxml (BSD-3-Clause, with libxml2 / libxslt, MIT), pycryptodome (BSD-2-Clause /
   public domain), pyquery (BSD-3-Clause), cssselect (BSD-3-Clause), beautifulsoup4 and soupsieve (MIT),
   cachetools (MIT), fake_useragent (Apache-2.0), m3u8 (MIT), websocket-client (Apache-2.0), js2py (BSD),
-  html5lib (MIT), lxml_html_clean (MIT), typing_extensions (PSF).
+  html5lib (MIT), lxml_html_clean (MIT), typing_extensions (PSF), chardet (LGPL-2.1), json5 (Apache-2.0),
+  simplejson (MIT), demjson3 (LGPL-3.0), PyExecJS (MIT), rsa (Apache-2.0), pyDes (public domain),
+  base58 (MIT), parsel (BSD-3-Clause), httpx (BSD-3-Clause), Pillow (MIT-CMU), qrcode (BSD-3-Clause).
 
 ## Media3 streaming modules (Android player)
 - **androidx.media3 1.5.1 — Apache-2.0**: exoplayer-hls, exoplayer-dash, exoplayer-smoothstreaming, exoplayer-rtsp,

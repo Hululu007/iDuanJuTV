@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -33,7 +34,16 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -54,8 +64,11 @@ import app.iduanju.core.plugin.PluginVideo
 import app.iduanju.ui.components.DS
 import app.iduanju.ui.components.GlassStyle
 import app.iduanju.ui.components.GlassStylePref
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.glassPill
 import app.iduanju.ui.components.pressClick
+import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -535,6 +548,9 @@ fun DanmakuSettingsSheet(
     val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val liquid = GlassStylePref.style == GlassStyle.LIQUID
+    // TV：面板首焦落在「重置」上（登记 mount 供 PanelHost landing 等待），方向键再往下走过滤 chip 与滑杆。
+    val isTv = LocalTvMode.current
+    val panelFirstFocus = LocalPanelFirstFocus.current
 
     val areaLevel = DanmakuPrefs.areaLevel
     val opacity = DanmakuPrefs.opacity
@@ -558,6 +574,7 @@ fun DanmakuSettingsSheet(
         )
         Box(
             Modifier
+                .then(if (isTv) Modifier.tvFocusMount("player-panel:first", panelFirstFocus).focusRequester(panelFirstFocus) else Modifier)
                 .then(
                     if (liquid) Modifier.glassPill(RoundedCornerShape(50), selected = false, dark = true, accent = pc.accent)
                     else Modifier
@@ -636,6 +653,7 @@ fun DanmakuSettingsSheet(
         value = opacity,
         valueRange = 0.20f..1.0f,
         accent = pc.accent,
+        label = "不透明度",
         onValueChange = { DanmakuPrefs.opacity = it },
     )
 
@@ -647,6 +665,7 @@ fun DanmakuSettingsSheet(
         value = fontScale,
         valueRange = 0.65f..1.40f,
         accent = pc.accent,
+        label = "弹幕字号",
         onValueChange = { DanmakuPrefs.fontScale = it },
     )
 
@@ -852,19 +871,41 @@ private fun DanmakuContinuousSlider(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     accent: Color,
+    label: String,
     onValueChange: (Float) -> Unit,
 ) {
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     var dragging by remember { mutableStateOf(false) }
     val currentOnChange by rememberUpdatedState(onValueChange)
+    val currentValue by rememberUpdatedState(value)
     val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val trackH by animateDpAsState(if (dragging) 8.dp else 5.dp, DS.press(), label = "dmTrack")
     val knobSize by animateDpAsState(if (dragging) 20.dp else 15.dp, DS.press(), label = "dmKnob")
+    val isTv = LocalTvMode.current
 
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            // TV：滑杆必须可聚焦、左右键步进调值（纯触摸拖动在遥控下不可达）；上下键放行走焦点导航。
+            // 高度放大到 40dp 给焦点环留空间；手机保持 28dp 触摸行高不变。
+            .height(if (isTv) 40.dp else 28.dp)
+            .then(
+                if (isTv) Modifier.tvFocusHighlight(radius = 14.dp).focusable().onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) false else {
+                        val step = span / 20f
+                        val next = when (event.key) {
+                            Key.DirectionLeft -> (currentValue - step).coerceAtLeast(valueRange.start)
+                            Key.DirectionRight -> (currentValue + step).coerceAtMost(valueRange.endInclusive)
+                            else -> return@onKeyEvent false
+                        }
+                        if (next != currentValue) currentOnChange(next)
+                        true
+                    }
+                }.semantics {
+                    contentDescription = label
+                    stateDescription = "${(value * 100f).roundToInt()}%"
+                } else Modifier,
+            )
             .pointerInput(valueRange) {
                 detectTapGestures { offset ->
                     val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)

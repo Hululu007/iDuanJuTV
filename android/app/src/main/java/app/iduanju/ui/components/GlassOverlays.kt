@@ -102,8 +102,9 @@ fun Modifier.overlaySurface(shape: Shape): Modifier {
     val c = IdjThemeColors
     val isTv = LocalTvMode.current
     if (isTv) {
-        val fill = if (c.dark) Color(0xFF202329) else Color(0xFFF4F5F7)
-        val line = if (c.dark) Color.White.copy(0.10f) else Color.Black.copy(0.10f)
+        // 炭灰橙光弹层：深色炭灰 elevated、浅色暖纸白 sheet（去旧蓝灰 / 冷近白），描边走金橙 cardBorder。
+        val fill = if (c.dark) c.elevated else c.sheet
+        val line = c.cardBorder
         return this.clip(shape).background(fill).border(1.dp, line, shape)
     }
     val blur = rememberWindowBlur()
@@ -113,7 +114,7 @@ fun Modifier.overlaySurface(shape: Shape): Modifier {
         liquid -> 0.93f - 0.20f * GlassStylePref.strength
         else -> 0.92f
     })
-    val rim = if (c.dark) Color.White.copy(0.08f) else Color.Black.copy(0.06f)
+    val rim = c.cardBorder
     return this.clip(shape).background(fill)
         .border(0.6.dp, rim, shape)
 }
@@ -172,6 +173,8 @@ fun GlassAlert(
     maxWidth: Dp = 400.dp,
     content: (@Composable ColumnScope.() -> Unit)? = null,
     initialFocusRequester: FocusRequester? = null,
+    /** 初始焦点不在 actions 里（如输入框）时必填：该节点登记的 tvFocusMount key。 */
+    initialFocusKey: String? = null,
 ) {
     val c = IdjThemeColors
     GlassDialog(onDismissRequest, modifier, dismissible, maxWidth, title) {
@@ -189,13 +192,13 @@ fun GlassAlert(
         }
         if (actions.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            DialogActions(actions, initialFocusRequester)
+            DialogActions(actions, initialFocusRequester, initialFocusKey)
         }
     }
 }
 
 @Composable
-private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: FocusRequester? = null) {
+private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: FocusRequester? = null, initialFocusKey: String? = null) {
     val large = LocalDensity.current.fontScale > 1.25f
     val sideBySide = actions.size == 2 && !large && actions.all { it.text.length <= 8 }
     // TV 硬规定：弹窗打开后把初始焦点放到第一个动作按钮（通常是取消），否则遥控方向键无处落点。
@@ -207,10 +210,13 @@ private fun DialogActions(actions: List<DialogAction>, initialFocusRequester: Fo
     val pullR = actions.getOrNull(2)?.focusRequester
     // 第 4 批：弹窗在独立窗口里组合，固定 120ms 常常早于首帧；改为等目标按钮真正挂载再请求。
     val landing = rememberTvFocusLanding("dialog-actions")
-    LaunchedEffect(isTv, actions.size, initialFocusRequester) {
+    LaunchedEffect(isTv, actions.size, initialFocusRequester, initialFocusKey) {
         if (!isTv || actions.isEmpty()) return@LaunchedEffect
         val target = initialFocusRequester ?: actions.first().focusRequester ?: tvFocus
-        val key = "dialog:action:${actions.indexOfFirst { (it.focusRequester ?: tvFocus) === target }}"
+        // 初始焦点是输入框等非 action 节点时，actions 里找不到它（index = -1），
+        // 必须用调用方登记的 mount key 等待，否则 await 永远等不到、初始焦点永不落。
+        val actionIndex = actions.indexOfFirst { (it.focusRequester ?: tvFocus) === target }
+        val key = initialFocusKey ?: "dialog:action:$actionIndex"
         landing.await(key, target, timeoutMs = 800)
     }
     fun modFor(a: DialogAction): Modifier {
@@ -245,13 +251,22 @@ fun GlassConfirm(
     dismissText: String = "取消", destructive: Boolean = false, confirmEnabled: Boolean = true, icon: ImageVector? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
     initialFocusRequester: FocusRequester? = null,
+    initialFocusKey: String? = null,
+    /** TV：弹窗内容区与动作区之间的焦点链。给了请求器才挂节点，否则上/下键目标悬空。 */
+    cancelFocusRequester: FocusRequester? = null,
+    confirmFocusRequester: FocusRequester? = null,
+    actionsFocusUp: FocusRequester? = null,
+    actionsFocusDown: FocusRequester? = null,
 ) = GlassAlert(
     onDismissRequest, title,
     listOf(
-        DialogAction(dismissText, onClick = onDismissRequest),
-        DialogAction(confirmText, if (destructive) ButtonTone.Danger else ButtonTone.Primary, confirmEnabled, onClick = onConfirm),
+        DialogAction(dismissText, focusRequester = cancelFocusRequester, focusUp = actionsFocusUp, focusDown = actionsFocusDown,
+            focusRight = confirmFocusRequester, onClick = onDismissRequest),
+        DialogAction(confirmText, if (destructive) ButtonTone.Danger else ButtonTone.Primary, confirmEnabled,
+            focusRequester = confirmFocusRequester, focusUp = actionsFocusUp, focusDown = actionsFocusDown,
+            focusLeft = cancelFocusRequester, onClick = onConfirm),
     ),
-    modifier, message, icon, content = content, initialFocusRequester = initialFocusRequester,
+    modifier, message, icon, content = content, initialFocusRequester = initialFocusRequester, initialFocusKey = initialFocusKey,
 )
 
 // MARK: bottom sheet
@@ -357,11 +372,11 @@ fun GlassMenu(
         modifier = modifier.widthIn(min = 168.dp, max = 320.dp).padding(horizontal = 6.dp),
         offset = offset,
         shape = MenuShape,
-        containerColor = if (isTv) { if (c.dark) Color(0xFF202329) else Color(0xFFF4F5F7) } else c.sheet.copy(alpha = 0.985f),
+        containerColor = if (isTv) { if (c.dark) c.elevated else c.sheet } else c.sheet.copy(alpha = 0.985f),
         tonalElevation = 0.dp,
         shadowElevation = if (isTv) 0.dp else 14.dp,
-        border = androidx.compose.foundation.BorderStroke(if (isTv) 1.dp else 0.8.dp, if (isTv) Brush.verticalGradient(listOf(if (c.dark) Color.White.copy(0.10f) else Color.Black.copy(0.10f))) else Brush.verticalGradient(
-            if (c.dark) listOf(Color.White.copy(0.20f), Color.White.copy(0.06f)) else listOf(Color.White, Color.Black.copy(0.08f)))),
+        border = androidx.compose.foundation.BorderStroke(if (isTv) 1.dp else 0.8.dp, if (isTv) Brush.verticalGradient(listOf(c.cardBorder)) else Brush.verticalGradient(
+            if (c.dark) listOf(Color(0xFFFFB03A).copy(0.32f), Color(0xFFFFB03A).copy(0.10f)) else listOf(Color(0xFFFFFDF8), Color(0xFF211A12).copy(0.08f)))),
         content = content,
     )
 }

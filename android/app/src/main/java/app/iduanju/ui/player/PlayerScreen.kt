@@ -219,10 +219,11 @@ private fun onTvRemoteKey(e: KeyEvent, session: PlayerSession, ui: PlayerUi, onB
         if (ui.tvOkArmed) return true
     }
     // When a TV control/panel owns focus, let Compose deliver every D-pad/OK event to that focused target.
-    // The root fallback handles only keys while chrome is hidden or when no panel/drawer is active.
+    // The root fallback handles only keys while chrome is hidden and no panel is active.
     val tvChildOwnsFocus = ui.showChrome || ui.panel != null
-    // Live playback owns directional keys while the live control row is closed; open panels retain D-pad focus navigation.
-    if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS && (!session.live || ui.panel != null)) return false
+    // 直播同样放行：控制条显示（焦点在 chip 上）或面板打开时，方向键必须走焦点导航，
+    // 否则除首焦的「线路」外其余 chip 永远到不了；换台 / 切线路只在控制条隐藏时拦截（下方 live 分支）。
+    if (tvChildOwnsFocus && nativeCode in TV_DPAD_KEYS) return false
     if (session.live) {
         when (nativeCode) {
             AndroidKeyEvent.KEYCODE_DPAD_UP -> { if (session.hasPrev) session.prev(); return true }

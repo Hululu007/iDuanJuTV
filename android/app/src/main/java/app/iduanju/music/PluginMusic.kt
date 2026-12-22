@@ -316,8 +316,7 @@ class PluginMusic(private val pluginId: String) {
         for (c in cands) {
             val uri = runCatching { URI(c.url) }.getOrNull() ?: continue
             val host = uri.host ?: continue
-            val port = uri.port
-            if ((uri.scheme != "https" && uri.scheme != "http") || uri.rawUserInfo != null || (port != -1 && port != 443 && port != 80) || NetGuard.isIPLiteral(host) || NetGuard.resolvesToBlocked(host)) {
+            if ((uri.scheme != "https" && uri.scheme != "http") || uri.rawUserInfo != null || !NetGuard.isPublicDomain(host) || NetGuard.resolvesToBlocked(host)) {
                 plugins.log(pluginId, "✕ 丢弃非法音乐流地址 $host")
                 continue
             }

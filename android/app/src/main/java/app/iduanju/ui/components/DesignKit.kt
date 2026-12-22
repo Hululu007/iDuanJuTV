@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -335,12 +336,12 @@ fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelec
     // Dark mode: the track *darkens* what is behind it (smoked glass) with only a hairline sheen and rim — stacking
     // white fills / sheens / rims here used to add up to a milky-white bar on the dark page.
     val track = if (isTv) {
-        Modifier.clip(trackShape).background(if (c.dark) Color(0xFF202329) else Color(0xFFE7E9ED)).border(1.dp, if (c.dark) Color.White.copy(0.12f) else Color.Black.copy(0.10f), trackShape)
+        Modifier.clip(trackShape).background(if (c.dark) Color(0xFF262626) else c.elevated).border(1.dp, c.cardBorder, trackShape)
     } else if (c.dark) {
         Modifier.clip(trackShape)
             .background(Color.Black.copy(alpha = if (liquid) 0.26f else 0.32f))
-            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.05f), 0.35f to Color.Transparent))
-            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f))), trackShape)
+            .background(Brush.verticalGradient(0f to Color(0xFFF7F3EA).copy(alpha = 0.05f), 0.35f to Color.Transparent))
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color(0xFFFFB03A).copy(alpha = 0.24f), Color(0xFFFFB03A).copy(alpha = 0.06f))), trackShape)
     } else if (liquid) {
         Modifier.clip(trackShape)
             .background(Color.Black.copy(alpha = 0.035f))
@@ -354,12 +355,12 @@ fun <T> SegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelec
         val x by animateDpAsState(w * idx, DS.select(), label = "seg")
         Box(Modifier.offset(x = x).width(w).fillMaxHeight()
             .then(if (!isTv && !c.dark) Modifier.shadow(if (liquid) 2.dp else 3.dp, thumbShape, ambientColor = c.shadowThumb, spotColor = c.shadowThumb) else Modifier)
-            .then(if (isTv) Modifier.clip(thumbShape).background(if (c.dark) Color(0xFF424854) else Color.White).border(1.dp, c.accent.copy(alpha = 0.65f), thumbShape) else when {
+            .then(if (isTv) Modifier.clip(thumbShape).background(c.thumb).border(1.dp, c.accent.copy(alpha = 0.65f), thumbShape) else when { // 分段滑块去纯白：走 thumb token（深炭暖灰 / 暖纸白）
                 // a clear glass lens with a crisp top highlight — never a frosted white slab
                 c.dark -> Modifier.clip(thumbShape)
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.5f to Color.Transparent))
-                    .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.06f))), thumbShape)
+                    .background(Color(0xFFF7F3EA).copy(alpha = 0.10f))
+                    .background(Brush.verticalGradient(0f to Color(0xFFF7F3EA).copy(alpha = 0.12f), 0.5f to Color.Transparent))
+                    .border(0.8.dp, Brush.verticalGradient(listOf(Color(0xFFFFB03A).copy(alpha = 0.40f), Color(0xFFFFB03A).copy(alpha = 0.10f))), thumbShape)
                 liquid -> Modifier.glassPill(thumbShape, selected = true, neutralSelected = true)
                 else -> Modifier.clip(thumbShape).background(c.thumb)
             }))
@@ -384,10 +385,10 @@ fun ToneChip(title: String, on: Boolean, neutral: Boolean = false, small: Boolea
     val isTv = LocalTvMode.current
     val fill by animateColorAsState(if (isTv) {
         when {
-            on && neutral -> if (c.dark) Color(0xFF424854) else Color(0xFFE2E5EA)
-            on -> if (c.dark) Color(0xFF58405F) else Color(0xFFE7D7EF)
-            c.dark -> Color(0xFF34373F)
-            else -> Color(0xFFE7E9ED)
+            on && neutral -> if (c.dark) Color(0xFF3A342C) else c.elevated
+            on -> if (c.dark) Color(0xFF5C3410) else Color(0xFFF7DFC4)
+            c.dark -> c.elevated
+            else -> c.elevated
         }
     } else if (on) (if (neutral) c.thumb else c.accentSoft) else c.glass, label = "chip")
     val ink by animateColorAsState(if (on) (if (neutral) c.text else c.accent) else c.secondary, label = "chipInk")
@@ -465,10 +466,10 @@ fun CapsuleButton(title: String, icon: ImageVector? = null, trailing: ImageVecto
     }
 }
 
-/** [Play]: the primary 播放 action — the same saturated brand-blue capsule in light and dark (never theme-inverted). */
+/** [Play]: the primary 播放 action — 炭灰橙光暖橙渐变胶囊，深 / 浅一致（never theme-inverted），字用深炭保对比。 */
 enum class PillTone { Accent, Ink, White, Play }
 
-private val PlayGradient = Brush.linearGradient(listOf(Color(0xFF4A90FF), Color(0xFF2B62EC)))
+private val PlayGradient = Brush.linearGradient(listOf(Color(0xFFFF7A1A), Color(0xFFFFB03A)))
 
 /** `.btn`: 48 dp accent / ink / white / play capsule (32 dp small). */
 @Composable
@@ -476,12 +477,12 @@ fun PillButton(title: String, modifier: Modifier = Modifier, icon: ImageVector? 
                height: Dp? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = IdjThemeColors
     val isTv = LocalTvMode.current
-    val bg = when (tone) { PillTone.Accent -> c.accent; PillTone.Ink -> c.text; PillTone.White -> Color.White; PillTone.Play -> Color(0xFF3577F5) }
-    val fg = when (tone) { PillTone.Accent -> c.onAccent; PillTone.Ink -> c.bg; PillTone.White -> Color(0xFF111317); PillTone.Play -> Color.White }
+    val bg = when (tone) { PillTone.Accent -> c.accent; PillTone.Ink -> c.text; PillTone.White -> Color(0xFFFFFDF8); PillTone.Play -> Color(0xFFFF7A1A) }
+    val fg = when (tone) { PillTone.Accent -> c.onAccent; PillTone.Ink -> c.bg; PillTone.White -> Color(0xFF211A12); PillTone.Play -> Color(0xFF1F1405) }
     val fill = if (tone == PillTone.Play) Modifier
-        .then(if (!isTv && !c.dark) Modifier.shadow(10.dp, CircleShape, ambientColor = Color(0xFF2B62EC), spotColor = Color(0xFF2B62EC)) else Modifier)
+        .then(if (!isTv && !c.dark) Modifier.shadow(10.dp, CircleShape, ambientColor = Color(0xFFFF7A1A), spotColor = Color(0xFFFF7A1A)) else Modifier)
         .clip(CircleShape).background(PlayGradient)
-        .then(if (!isTv) Modifier.border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.04f))), CircleShape) else Modifier)
+        .then(if (!isTv) Modifier.border(1.dp, Brush.verticalGradient(listOf(Color(0xFFF7F3EA).copy(alpha = 0.32f), Color(0xFFF7F3EA).copy(alpha = 0.04f))), CircleShape) else Modifier)
     else Modifier.clip(CircleShape).background(bg)
     Row(modifier.height(height ?: if (small) 32.dp else 48.dp).then(fill).pressClick(0.98f, enabled, title, onClick)
         .padding(horizontal = if (small) 14.dp else 22.dp), verticalAlignment = Alignment.CenterVertically,
@@ -526,9 +527,9 @@ fun DSSearchBar(placeholder: String = "搜索你想看的作品", modifier: Modi
 
 /** `.sech`: 19 sp bold title + note + trailing. */
 @Composable
-fun SectionHeader2(title: String, note: String? = null, inset: Dp = 16.dp, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+fun SectionHeader2(title: String, note: String? = null, inset: Dp = 16.dp, modifier: Modifier = Modifier, endInset: Dp = inset, trailing: @Composable () -> Unit = {}) {
     val c = IdjThemeColors
-    Row(modifier.fillMaxWidth().padding(horizontal = inset), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth().padding(start = inset, end = endInset), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, color = c.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         if (note != null) Text(note, color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
         Spacer(Modifier.weight(1f))
@@ -607,11 +608,18 @@ fun PosterArt(url: String, modifier: Modifier = Modifier, corner: Dp = 12.dp, ra
     val c = IdjThemeColors
     Box(modifier.clip(RoundedCornerShape(corner)).background(c.glass)) {
         // TV 海报按设备档位采样并复用同一 ImageLoader 缓存；手机 / 平板保持原请求。
+        // 性能第一批-4 减层：占位图标只在空封面/加载失败时组合（TV 路径在 AdaptivePosterImage 内同理）。
         if (LocalTvMode.current) AdaptivePosterImage(url, null, Modifier.fillMaxSize())
-        else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.46f to Color.Transparent, 1f to Color.Black.copy(0.62f))))
+        else {
+            var failed by remember(url) { mutableStateOf(url.isBlank()) }
+            if (failed) Icon(Icons.Outlined.Movie, null, tint = c.secondary.copy(alpha = 0.45f), modifier = Modifier.align(Alignment.Center).size(26.dp))
+            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onState = { failed = url.isBlank() || it is coil.compose.AsyncImagePainter.State.Error })
+        }
+        // 底部渐变只为 badge 文字垫底；无 badge 时不组合这一层（整墙每卡少一个全幅绘制层）。
+        if (!badge.isNullOrEmpty()) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.46f to Color.Transparent, 1f to Color.Black.copy(0.62f))))
         if (rank != null) {
-            val medal = when (rank) { 1 -> Color(0xFFFFC740); 2 -> Color(0xFFAEBBD6); 3 -> Color(0xFFDB8C52); else -> Color.Black }
+            val medal = when (rank) { 1 -> Color(0xFFF5B544); 2 -> Color(0xFFD8D2C4); 3 -> Color(0xFFD08A4E); else -> Color.Black }
             val off = with(LocalDensity.current) { 2.dp.toPx() }
             Text("$rank", Modifier.align(Alignment.TopStart).padding(start = 7.dp), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black,
                 fontStyle = FontStyle.Italic, style = androidx.compose.ui.text.TextStyle(lineHeight = 36.sp, shadow = androidx.compose.ui.graphics.Shadow(medal, Offset(off, off), 0f),

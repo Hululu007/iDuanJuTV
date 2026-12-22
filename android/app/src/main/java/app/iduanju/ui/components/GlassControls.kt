@@ -119,7 +119,7 @@ fun GlassButton(
         ButtonTone.Primary -> colors.onAccent
         ButtonTone.Tinted, ButtonTone.Plain -> colors.accent
         ButtonTone.Glass -> colors.text
-        ButtonTone.Danger -> Color.White
+        ButtonTone.Danger -> Color(0xFFFFF3EA)
         ButtonTone.DangerPlain -> colors.danger
     }
     val surface = when (tone) {
@@ -217,9 +217,9 @@ fun GlassSwitch(
     val src = remember { MutableInteractionSource() }
     val on = animateFloatAsState(if (checked) 1f else 0f, DS.select(), label = "switch")
     val track = animateColorAsState(
-        if (checked) colors.accent else if (colors.dark) Color.White.copy(0.16f) else Color.Black.copy(0.12f), tween(Motion.SHORT), label = "switchTrack")
+        if (checked) colors.accent else if (colors.dark) Color(0xFFF7F3EA).copy(0.16f) else Color(0xFF211A12).copy(0.12f), tween(Motion.SHORT), label = "switchTrack")
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val rim = if (colors.dark) Color.White.copy(0.14f) else Color.Black.copy(0.06f)
+    val rim = colors.cardBorder
     Box(
         modifier
             .then(
@@ -235,7 +235,7 @@ fun GlassSwitch(
         Canvas(Modifier.size(50.dp, 30.dp)) {
             val r = size.height / 2f
             drawRoundRect(track.value, cornerRadius = CornerRadius(r, r))
-            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(0.16f), Color.Transparent)), cornerRadius = CornerRadius(r, r))
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFF7F3EA).copy(0.16f), Color.Transparent)), cornerRadius = CornerRadius(r, r))
             drawRoundRect(rim, cornerRadius = CornerRadius(r, r), style = Stroke(0.8.dp.toPx()))
             val pad = 2.dp.toPx()
             val tr = r - pad
@@ -243,7 +243,7 @@ fun GlassSwitch(
             val k = if (rtl) 1f - on.value else on.value
             val cx = r + travel * k
             drawCircle(Color.Black.copy(0.18f), tr + 0.6.dp.toPx(), Offset(cx, r + 1.dp.toPx()))
-            drawCircle(Color.White, tr, Offset(cx, r))
+            drawCircle(Color(0xFFFFFDF8), tr, Offset(cx, r))
         }
     }
 }
@@ -372,8 +372,8 @@ fun GlassSlider(
     val fraction = rememberUpdatedState(((value - valueRange.start) / span).coerceIn(0f, 1f))
     var dragging by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (dragging) 1f else 0f, DS.press(), label = "sliderGrow")
-    val rail = if (colors.dark) Color.White.copy(0.18f) else Color.Black.copy(0.12f)
-    val tickInk = if (colors.dark) Color.White.copy(0.35f) else Color.Black.copy(0.22f)
+    val rail = if (colors.dark) Color(0xFFF7F3EA).copy(0.18f) else Color(0xFF211A12).copy(0.12f)
+    val tickInk = if (colors.dark) Color(0xFFF7F3EA).copy(0.35f) else Color(0xFF211A12).copy(0.22f)
     Canvas(
         modifier
             // TV：方向规则写在 focusable 之前，才作用于这个滑块自己的焦点节点（与 rowClick 同一约定）。
@@ -448,11 +448,11 @@ fun GlassSlider(
         drawRoundRect(colors.accent, Offset(inset, cy - th / 2f), Size((x - inset).coerceAtLeast(0f), th), r)
         if (steps in 1..24) for (i in 0..steps + 1) {
             val tx = inset + w * i / (steps + 1f)
-            drawCircle(if (tx <= x) Color.White.copy(0.75f) else tickInk, 1.4.dp.toPx(), Offset(tx, cy))
+            drawCircle(if (tx <= x) Color(0xFFFFFDF8).copy(0.75f) else tickInk, 1.4.dp.toPx(), Offset(tx, cy))
         }
         val kr = 10.dp.toPx() + 1.5.dp.toPx() * grow.value
         drawCircle(Color.Black.copy(0.16f), kr + 1.dp.toPx(), Offset(x, cy + 1.dp.toPx()))
-        drawCircle(Color.White, kr, Offset(x, cy))
+        drawCircle(Color(0xFFFFFDF8), kr, Offset(x, cy))
     }
 }
 
@@ -480,7 +480,7 @@ fun GlassProgressBar(progress: () -> Float, modifier: Modifier = Modifier, heigh
         modifier.fillMaxWidth().height(height).clip(CircleShape)
             .semantics { stateDescription = "${(progress().coerceIn(0f, 1f) * 100).roundToInt()}%" }
             .drawBehind {
-                drawRect(if (colors.dark) Color.White.copy(0.16f) else Color.Black.copy(0.10f))
+                drawRect(if (colors.dark) Color(0xFFF7F3EA).copy(0.16f) else Color(0xFF211A12).copy(0.10f))
                 val k = progress().coerceIn(0f, 1f)
                 if (k > 0f) drawRoundRect(colors.accent, size = Size(size.width * k, size.height), cornerRadius = CornerRadius(size.height / 2f, size.height / 2f))
             },
@@ -493,7 +493,7 @@ fun GlassLoadingBar(modifier: Modifier = Modifier, height: Dp = 3.dp, colors: Id
     val t = rememberInfiniteTransition(label = "bar")
     val k = t.animateFloat(-0.4f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "k")
     Box(modifier.fillMaxWidth().height(height).clip(CircleShape).progressSemantics().drawBehind {
-        drawRect(if (colors.dark) Color.White.copy(0.10f) else Color.Black.copy(0.06f))
+        drawRect(if (colors.dark) Color(0xFFF7F3EA).copy(0.10f) else Color(0xFF211A12).copy(0.06f))
         drawRoundRect(colors.accent, Offset(size.width * k.value, 0f), Size(size.width * 0.4f, size.height), CornerRadius(size.height / 2f, size.height / 2f))
     })
 }
@@ -541,7 +541,7 @@ fun <T> GlassSegments(
     BoxWithConstraints(
         modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .clip(track).background(if (c.dark) Color.Black.copy(0.28f) else Color.Black.copy(0.05f))
-            .border(0.8.dp, if (c.dark) Color.White.copy(0.10f) else Color.Black.copy(0.06f), track).padding(2.5.dp),
+            .border(0.8.dp, if (onMedia) Color.White.copy(0.10f) else c.cardBorder, track).padding(2.5.dp),
     ) {
         val w = maxWidth / options.size.coerceAtLeast(1)
         if (idx >= 0) {
@@ -550,8 +550,8 @@ fun <T> GlassSegments(
                 Box(
                     Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(w).fillMaxHeight()
                         .then(if (c.dark) Modifier else Modifier.shadow(2.dp, thumb, ambientColor = c.shadowThumb, spotColor = c.shadowThumb))
-                        .clip(thumb).background(if (c.dark) Color.White.copy(0.17f) else Color.White)
-                        .border(0.8.dp, if (c.dark) Color.White.copy(0.16f) else Color.Black.copy(0.04f), thumb),
+                        .clip(thumb).background(if (onMedia) Color.White.copy(0.17f) else c.thumb) // 分段滑块去纯白走 thumb token；onMedia 压视频白边保留
+                        .border(0.8.dp, if (onMedia) Color.White.copy(0.16f) else c.accent.copy(alpha = 0.55f), thumb),
                 )
             }
         }

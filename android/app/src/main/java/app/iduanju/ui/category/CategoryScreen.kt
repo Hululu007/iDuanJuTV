@@ -98,7 +98,8 @@ internal fun RankRow(s: HGSeries, rank: Int, onOpen: (String) -> Unit) {
     }
 }
 
-/** Board grids (BoardScreen) use the same redesigned cell. */
+/** Board grids (BoardScreen) use the same redesigned cell. [modifier] 供首项挂焦点请求器（排在 pressClick 之前）。 */
 @Composable
-internal fun NumberedPosterCell(s: HGSeries, rank: Int?, onOpen: (String) -> Unit) = PosterCell(s, rank, null, onOpen, Modifier.padding(bottom = 16.dp))
+internal fun NumberedPosterCell(s: HGSeries, rank: Int?, onOpen: (String) -> Unit, modifier: Modifier = Modifier) =
+    PosterCell(s, rank, null, onOpen, modifier.padding(bottom = 16.dp))
 

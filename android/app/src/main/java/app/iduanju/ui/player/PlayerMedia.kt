@@ -196,6 +196,42 @@ internal object MediaHeadCache {
     }
 }
 
+/**
+ * 长视频预缓冲缓存（上游 U17）：独立 2 GB LRU 磁盘池，预缓冲驱动写入、播放器读取同一池。
+ * 与 MediaHeadCache 分开，避免长视频把短剧集头缓存挤掉（反之亦然）。
+ */
+internal object LongVideoCache {
+    private var opened = false
+    private var cache: SimpleCache? = null
+
+    @Synchronized fun get(): SimpleCache? {
+        if (!opened) {
+            opened = true
+            val ctx = IdjApp.instance
+            cache = runCatching {
+                SimpleCache(
+                    File(ctx.cacheDir, "long-prefetch"),
+                    LeastRecentlyUsedCacheEvictor(app.iduanju.core.playback.PrefetchSettings.CACHE_CAP_BYTES),
+                    StandaloneDatabaseProvider(ctx),
+                )
+            }.onFailure { android.util.Log.w("IDJ", "long-video prefetch cache unavailable", it) }.getOrNull()
+        }
+        return cache
+    }
+
+    fun totalBytes(): Long = runCatching { get()?.cacheSpace ?: dirSize() }.getOrDefault(0L)
+
+    private fun dirSize(): Long {
+        val dir = File(IdjApp.instance.cacheDir, "long-prefetch")
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    @Synchronized fun clear() {
+        runCatching { cache?.release() }; cache = null; opened = false
+        runCatching { File(IdjApp.instance.cacheDir, "long-prefetch").deleteRecursively() }
+    }
+}
+
 internal object PlayerSources {
     fun http(headers: Map<String, String>, lan: Boolean = true): DataSource.Factory {
         val safe = PlayerHttp.safe(headers)
@@ -209,7 +245,7 @@ internal object PlayerSources {
      * [parallel]：progressive 点播才启用并行分片；HLS/DASH/直播/本地一律走原单连接。
      * 并行源自身在探测失败时会回落到这里传入的 [http] 工厂，所以不需要额外开关。
      */
-    private fun data(context: Context, headers: Map<String, String>, live: Boolean, lan: Boolean, parallel: Boolean = false): DataSource.Factory {
+    private fun data(context: Context, headers: Map<String, String>, live: Boolean, lan: Boolean, parallel: Boolean = false, longVideo: Boolean = false): DataSource.Factory {
         val http = http(headers, lan)
         val streaming: DataSource.Factory = if (parallel) {
             val safe = PlayerHttp.safe(headers)
@@ -232,7 +268,7 @@ internal object PlayerSources {
                 files = { lan || runCatching { File(it.path.orEmpty()).canonicalPath.startsWith(EpisodeCache.folder) }.getOrDefault(false) },
                 local = { local.createDataSource() },
                 http = {
-                    val c = if (live) null else MediaHeadCache.get()
+                    val c = if (live) null else if (longVideo) LongVideoCache.get() else MediaHeadCache.get()
                     if (c == null) streaming.createDataSource()
                     else CacheDataSource.Factory().setCache(c).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(streaming)
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource()
@@ -249,11 +285,11 @@ internal object PlayerSources {
         }
     }
 
-    fun create(context: Context, p: Playable): MediaSource {
+    fun create(context: Context, p: Playable, longVideo: Boolean = false): MediaSource {
         val uri = if (p.uri.startsWith("/")) Uri.fromFile(File(p.uri)) else Uri.parse(p.uri)
         val kind = p.kind ?: if (p.hls) MediaKind.Hls else null
         // 只有“确定的 progressive 网络点播”才开并行分片。
-        val parallel = !p.live && !p.encrypted && (kind == MediaKind.Progressive || (kind == null && !p.hls))
+        val parallel = !longVideo && !p.live && !p.encrypted && (kind == MediaKind.Progressive || (kind == null && !p.hls))
         val item = MediaItem.Builder().setUri(uri)
             .apply { kind?.mime?.let { setMimeType(it) } }
             .setSubtitleConfigurations(p.subtitles.mapNotNull(::subtitle).mapIndexed { i, s -> if (i == 0) s.buildUpon().setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build() else s })
@@ -261,7 +297,7 @@ internal object PlayerSources {
         val extractors = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
-        return DefaultMediaSourceFactory(data(context, p.headers, p.live, p.lan, parallel), extractors)
+        return DefaultMediaSourceFactory(data(context, p.headers, p.live, p.lan, parallel, longVideo), extractors)
             .setLoadErrorHandlingPolicy(errorPolicy).createMediaSource(item)
     }
 

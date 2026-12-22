@@ -24,7 +24,8 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
     override suspend fun fetch(): FetchResult {
         val r = PluginMedia.parse(ref) ?: error("图片地址无效")
         val policy = IdjApp.instance.plugins.mediaPolicy(r.plugin) ?: error("插件未启用")
-        fun check(u: okhttp3.HttpUrl) { if ((u.scheme != "https" && u.scheme != "http") || !policy.allows(u.host) || NetGuard.isIPLiteral(u.host) || NetGuard.resolvesToBlocked(u.host)) error("图片域名未授权：${u.host}") }
+        // 封面与播放同口径：公网域名放行（CDN 常未在 manifest 声明），每跳查内网/IP/localhost
+        fun check(u: okhttp3.HttpUrl) { if ((u.scheme != "https" && u.scheme != "http") || !NetGuard.isPublicDomain(u.host) || NetGuard.resolvesToBlocked(u.host)) error("图片域名不是公网域名：${u.host}") }
         var url = r.url.toHttpUrlOrNull() ?: error("图片地址无效")
         var bytes: ByteArray? = null
         for (hop in 0..5) {

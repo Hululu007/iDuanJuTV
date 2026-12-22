@@ -23,8 +23,8 @@ class TvLowMemoryPerformanceContractTest {
     @Test fun coilCacheAndPosterSamplingAreBounded() {
         assertTrue(app.contains("maxSizeBytes(perf.imageMemoryCacheMb * 1024 * 1024)"))
         assertTrue(app.contains("maxSizeBytes(perf.imageDiskCacheMb * 1024 * 1024)"))
-        // 只限宽度：Coil 按原图宽高比缩放，避免详情页竖版海报被固定尺寸裁掉主体。
-        assertTrue(poster.contains(".size(profile.posterWidthPx)"))
+        // 宽高双限（FIT 等比不裁主体）：超高竖图不再按宽解码出双倍高度位图（性能第一批-4）。
+        assertTrue(poster.contains(".size(profile.posterWidthPx, profile.posterHeightPx)"))
         assertTrue(poster.contains("Bitmap.Config.RGB_565"))
         assertTrue(poster.contains(".crossfade(profile.animationsEnabled)"))
     }

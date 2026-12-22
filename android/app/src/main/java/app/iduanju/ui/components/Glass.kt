@@ -138,16 +138,16 @@ val LocalRootBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /** Colours shared by every glass surface so LIQUID / FROSTED look identical everywhere in the app. */
 private class GlassPalette(private val dark: Boolean) {
-    private val liquidBase = if (dark) Color.Black else Color.White
+    private val liquidBase = if (dark) Color(0xFF141414) else Color(0xFFFFFDF8)
     /** Lens-path tint: 0.58 / 0.56 at 通透度 0 → 0.05 / 0.03 at 100 %. */
     fun liquidTint(s: Float, least: Float) =
         liquidBase.copy(alpha = (if (dark) glassLerp(0.58f, 0.05f, s) else glassLerp(0.56f, 0.03f, s)).coerceAtLeast(least))
-    val frostTint = if (dark) Color(0xFF1C1E24).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.76f)
-    val frostFallback = if (dark) Color(0xFF1C1E24).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f)
-    val rimTop = Color.White.copy(alpha = if (dark) 0.12f else 0.45f)
-    val rimBottom = Color.White.copy(alpha = if (dark) 0.03f else 0.12f)
-    val frostBorder = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-    val sheen = Color.White.copy(alpha = if (dark) 0.05f else 0.14f)
+    val frostTint = if (dark) Color(0xFF242424).copy(alpha = 0.78f) else Color(0xFFFFFDF8).copy(alpha = 0.76f)
+    val frostFallback = if (dark) Color(0xFF242424).copy(alpha = 0.90f) else Color(0xFFFFFDF8).copy(alpha = 0.94f)
+    val rimTop = if (dark) Color(0xFFFFB03A).copy(alpha = 0.22f) else Color(0xFFF7F3EA).copy(alpha = 0.45f)
+    val rimBottom = if (dark) Color(0xFFFFB03A).copy(alpha = 0.06f) else Color(0xFFF7F3EA).copy(alpha = 0.12f)
+    val frostBorder = if (dark) Color(0xFFFFB03A).copy(alpha = 0.18f) else Color(0xFF211A12).copy(alpha = 0.08f)
+    val sheen = Color(0xFFF7F3EA).copy(alpha = if (dark) 0.05f else 0.14f)
     val shadow = Color.Black.copy(alpha = if (dark) 0.22f else 0.10f)
 }
 
@@ -168,7 +168,7 @@ fun Modifier.glassSurface(
     shape: CornerBasedShape,
     backdrop: Backdrop? = null,
     dark: Boolean = IdjThemeColors.dark,
-    base: Color = if (dark == IdjThemeColors.dark) IdjThemeColors.surface else Color(0xFF15171C),
+    base: Color = if (dark == IdjThemeColors.dark) IdjThemeColors.surface else Color(0xFF141414),
     shadowRadius: Dp = 18.dp,
     activeOverlay: Color = Color.Transparent,
     fallbackAlpha: Float = 0.90f,
@@ -177,8 +177,8 @@ fun Modifier.glassSurface(
 ): Modifier {
     val p = remember(dark) { GlassPalette(dark) }
     if (LocalTvMode.current) {
-        val fill = if (dark) Color(0xFF202329) else Color(0xFFF4F5F7)
-        val line = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
+        val fill = if (dark) Color(0xFF262626) else Color(0xFFFAF6EF)
+        val line = if (dark) Color(0xFFFFB03A).copy(alpha = 0.22f) else Color(0xFF211A12).copy(alpha = 0.10f)
         return this.clip(shape).background(fill).border(1.dp, line, shape)
     }
     val frosted = GlassStylePref.style == GlassStyle.FROSTED
@@ -259,7 +259,7 @@ fun Modifier.glassSurface(
                         .background(base.copy(alpha = liquidAlpha))
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = if (dark) 0.06f else 0.20f),
+                                0f to Color(0xFFF7F3EA).copy(alpha = if (dark) 0.06f else 0.20f),
                                 0.35f to Color.Transparent,
                             ),
                         )
@@ -284,13 +284,13 @@ fun dockLabel(): Color = IdjThemeColors.text.copy(alpha = 0.76f)
  */
 fun liquidRimBrush(dark: Boolean, accent: Color? = null): Brush = when {
     accent != null -> Brush.verticalGradient(listOf(accent.copy(alpha = 0.65f), accent.copy(alpha = 0.25f)))
-    dark -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f)))
+    dark -> Brush.verticalGradient(listOf(Color(0xFFFFB03A).copy(alpha = 0.24f), Color(0xFFFFB03A).copy(alpha = 0.06f)))
     else -> Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.05f)))
 }
 
 /** Liquid-lens specular sheen: subtle top highlight -> clear centre. */
 fun liquidSheenBrush(dark: Boolean, strong: Boolean = false): Brush = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = if (dark) (if (strong) 0.08f else 0.04f) else (if (strong) 0.22f else 0.12f)),
+    0f to Color(0xFFF7F3EA).copy(alpha = if (dark) (if (strong) 0.08f else 0.04f) else (if (strong) 0.22f else 0.12f)),
     0.45f to Color.Transparent,
 )
 
@@ -314,19 +314,19 @@ fun Modifier.glassPill(
     val liquid = !isTv && GlassStylePref.style == GlassStyle.LIQUID
     if (isTv) {
         val fill = when {
-            selected && neutralSelected -> if (dark) Color(0xFF343A45) else Color(0xFFE6ECF5)
-            selected -> if (dark) Color(0xFF58405F) else Color(0xFFE7D7EF)
-            else -> if (dark) Color(0xFF34373F) else Color(0xFFE7E9ED)
+            selected && neutralSelected -> if (dark) Color(0xFF3A342C) else Color(0xFFEFE6D8)
+            selected -> if (dark) Color(0xFF5C3410) else Color(0xFFF7DFC4)
+            else -> if (dark) Color(0xFF2E2E2E) else Color(0xFFEFE6D8)
         }
-        val line = if (selected) accent else if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
+        val line = if (selected) accent else if (dark) Color(0xFFFFB03A).copy(alpha = 0.22f) else Color(0xFF211A12).copy(alpha = 0.10f)
         return this.clip(shape).background(fill).border(0.8.dp, line, shape)
     }
     return if (liquid) {
         val k = liquidFillScale(GlassStylePref.strength)
         val fill = when {
-            selected && neutralSelected -> Color.White.copy(alpha = ((if (dark) 0.17f else 0.70f) * k).coerceAtMost(0.95f))
+            selected && neutralSelected -> Color(0xFFFFFDF8).copy(alpha = ((if (dark) 0.17f else 0.70f) * k).coerceAtMost(0.95f))
             selected -> accent.copy(alpha = ((if (dark) 0.24f else 0.16f) * k).coerceAtMost(0.60f))
-            else -> Color.White.copy(alpha = ((if (dark) 0.06f else 0.40f) * k).coerceAtMost(0.85f))
+            else -> Color(0xFFF7F3EA).copy(alpha = ((if (dark) 0.06f else 0.40f) * k).coerceAtMost(0.85f))
         }
         this
             .clip(shape)
@@ -335,13 +335,13 @@ fun Modifier.glassPill(
             .border(0.8.dp, liquidRimBrush(dark, if (selected && !neutralSelected) accent else null), shape)
     } else {
         val fill = when {
-            selected && neutralSelected -> if (dark) Color(0xFF3A3D45).copy(alpha = 0.94f) else Color.White
+            selected && neutralSelected -> if (dark) Color(0xFF3A342C).copy(alpha = 0.94f) else Color(0xFFFFFDF8)
             selected -> accent.copy(alpha = if (dark) 0.22f else 0.14f)
-            else -> if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+            else -> if (dark) Color(0xFFF7F3EA).copy(alpha = 0.09f) else Color(0xFF211A12).copy(alpha = 0.05f)
         }
         val line = when {
             selected && !neutralSelected -> accent.copy(alpha = 0.55f)
-            dark -> Color.White.copy(alpha = 0.10f)
+            dark -> Color(0xFFFFB03A).copy(alpha = 0.20f)
             else -> Color.Black.copy(alpha = 0.07f)
         }
         this.clip(shape).background(fill).border(0.7.dp, line, shape)
@@ -358,7 +358,7 @@ fun GlassIconButton(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
     dark: Boolean = IdjThemeColors.dark,
-    tint: Color = if (dark) Color.White else IdjThemeColors.text,
+    tint: Color = if (dark) Color(0xFFF7F3EA) else IdjThemeColors.text,
     fallbackAlpha: Float = 0.55f,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -475,7 +475,7 @@ fun GlassTabBar(
                                             when {
                                                 // glossy refractive liquid pill: white sheen + specular rim gradient
                                                 on && liquid -> Modifier.glassPill(PillShape, selected = true, neutralSelected = true)
-                                                on -> Modifier.clip(PillShape).background(if (c.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                                                on -> Modifier.clip(PillShape).background(if (c.dark) Color(0xFFF7F3EA).copy(alpha = 0.14f) else Color(0xFF211A12).copy(alpha = 0.08f))
                                                 else -> Modifier.clip(PillShape)
                                             },
                                         )

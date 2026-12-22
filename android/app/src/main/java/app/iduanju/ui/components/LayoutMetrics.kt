@@ -37,7 +37,8 @@ data class LayoutMetrics(
     /** Tablet landscape / desktop width. */
     val isTabletLandscape: Boolean get() = isTablet && tier == SizeTier.Expanded
 
-    /** Horizontal page gutter: 16 phone, 24 tablet portrait, 28 tablet landscape, 40 on TV. */
+    /** Horizontal page gutter: 16 phone, 24 tablet portrait, 28 tablet landscape, 40 on TV.
+     *  过扫描安全边距：非根页左右都用它（TV 40）；根页右缘也用它（TV 右 40）。 */
     val pagePadding: Dp
         get() = when {
             tv -> 40.dp
@@ -45,6 +46,26 @@ data class LayoutMetrics(
             tier == SizeTier.Medium -> 24.dp
             else -> 16.dp
         }
+
+    /** 根页左缘统一值（切页签左边缘不跳）：TV 侧栏 84dp 已挡住左过扫描，内容左内缩 24；
+     *  非 TV 无侧栏语义，与 [pagePadding] 一致。960dp 基准下内容宽 876，左 24 + 右 40。 */
+    val rootStartPadding: Dp get() = if (tv) 24.dp else pagePadding
+
+    /** 非根页上下安全边距：TV 28（540dp 高的约 5% 过扫描），其余档位随页边距收一档。 */
+    val pageVerticalPadding: Dp
+        get() = when {
+            tv -> 28.dp
+            tier == SizeTier.Expanded -> 24.dp
+            tier == SizeTier.Medium -> 20.dp
+            else -> 16.dp
+        }
+
+    /** 海报墙列间距：TV 14（左 24 + 右 40 + 4×14，5 列卡宽约 151dp）；其余 10。 */
+    val posterGridGap: Dp get() = if (tv) 14.dp else 10.dp
+
+    /** 焦点环贴边留白：环外扩 2dp + 聚焦放大 1.03（海报卡高约 240dp，上下各约 3.6dp），
+     *  横排/海报墙 contentPadding 上下至少留 6dp 环才不被容器裁掉；非 TV 保留旧 2dp。 */
+    val focusRingInset: Dp get() = if (tv) 6.dp else 2.dp
 
     /** Portrait poster grid columns (home, category, manga, TVBox, library, search results). */
     val posterCols: Int
@@ -94,7 +115,8 @@ data class LayoutMetrics(
     /** Horizontal shelf poster card width (home 热播榜 / 推荐榜 / 新剧榜 …). */
     val shelfCardWidth: Dp
         get() = when {
-            tv -> if (widthDp >= 1200) 176.dp else 160.dp
+            // 960dp 基准：横排卡 160→150，与海报墙 5 列卡宽（约 151）对齐，一屏 5 张整卡 + 第 6 张露头。
+            tv -> if (widthDp >= 1200) 176.dp else 150.dp
             tier == SizeTier.Expanded -> 146.dp
             tier == SizeTier.Medium -> 132.dp
             else -> 112.dp

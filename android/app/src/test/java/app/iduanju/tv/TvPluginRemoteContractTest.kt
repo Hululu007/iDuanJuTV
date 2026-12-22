@@ -89,7 +89,7 @@ class TvPluginRemoteContractTest {
         assertTrue(plugins.contains("tvBottomInset = if (isTv) 54.dp else 0.dp"))
     }
 
-    /** 设置子页：TV 下初始焦点落在返回键（FocusRequester + LocalTvMode 门控）。 */
+    /** 设置子页：TV 下初始焦点落在页面传的内容首项（返回键在 TV 不渲染，不能当落点）。 */
     @Test
     fun subPage_tvInitialFocusOnBackButton() {
         val body = TvRepo.methodBody(kit, "internal fun SubPage(")
@@ -97,7 +97,7 @@ class TvPluginRemoteContractTest {
         assertTrue("SubPage 缺少 FocusRequester", body.contains("FocusRequester()"))
         // 第 4 批：改为「等节点挂载再请求」，替代 delay(160) 盲请求；门控与单次请求语义不变。
         assertTrue("SubPage 缺少 LaunchedEffect 初始聚焦", body.contains("landing.await(initialKey, initialFocus)"))
-        assertTrue("初始焦点必须 TV 门控", body.contains("if (!isTv) return@LaunchedEffect"))
+        assertTrue("初始焦点必须 TV 门控且成对传 key", body.contains("if (!isTv || initialFocus == null || initialKey == null) return@LaunchedEffect"))
         // 返回键在 SubPageHeader 里（同文件另一个 composable），不在 SubPage 函数体内。
         assertTrue("返回键必须登记挂载 key", kit.contains("Modifier.tvFocusMount(\"settings:back\", tvFocus)"))
     }

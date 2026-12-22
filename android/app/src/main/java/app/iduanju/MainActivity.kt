@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,8 @@ class MainActivity : ComponentActivity() {
                 LocalTvMode provides tv,
                 LocalDensity provides Density(base.density, base.fontScale * if (tv) TV_FONT_SCALE else 1f),
             ) {
-                IdjTheme {
+                // 主题：TV 恒深色（炭灰橙光 / Liquid Glass 设置切换），手机 / 平板跟随系统深浅。
+                IdjTheme(dark = tv || isSystemInDarkTheme(), style = (application as IdjApp).settings.themeStyle) {
                     Surface(Modifier.fillMaxSize(), color = IdjThemeColors.bg) {
                         val app = application as IdjApp
                         // TV：载入页→首页的淡入缩短到 120ms，减少「已经好了还在淡」的感知等待；
@@ -117,7 +119,7 @@ class MainActivity : ComponentActivity() {
 private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRetry: () -> Unit) {
     val canRetry = state == IdjApp.TvStartupState.Timeout || state == IdjApp.TvStartupState.Failed
     BackHandler(enabled = canRetry, onBack = onRetry)
-    Box(Modifier.fillMaxSize().background(Color(0xFF111317)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF141414)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             // 与系统启动窗口同一张图，进程内首帧接上时不会出现「品牌图 → 纯文字」的跳变。
             Image(
@@ -126,7 +128,7 @@ private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRe
                 painterResource(R.drawable.launch_logo), null,
                 Modifier.size(96.dp), contentScale = ContentScale.Fit,
             )
-            Text("i短剧", color = Color.White, fontSize = 28.sp)
+            Text("i短剧", color = Color(0xFFF7F3EA), fontSize = 28.sp)
             Text(
                 when (state) {
                     IdjApp.TvStartupState.Loading -> "正在载入..."
@@ -134,7 +136,7 @@ private fun TvStartupScreen(state: IdjApp.TvStartupState, message: String?, onRe
                     IdjApp.TvStartupState.Failed -> message ?: "加载失败，可按返回重试"
                     IdjApp.TvStartupState.Ready -> ""
                 },
-                color = Color.White.copy(alpha = 0.78f), fontSize = 18.sp,
+                color = Color(0xFFF7F3EA).copy(alpha = 0.78f), fontSize = 18.sp,
             )
             if (canRetry) Button(onClick = onRetry) { Text("重新加载") }
         }

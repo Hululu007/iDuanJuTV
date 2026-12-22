@@ -59,6 +59,20 @@ class TvFocusLandingContractTest {
         assertFalse("最后一个节点卸载后 key 必须消失", TvFocusRegistry.isMounted(key, b))
     }
 
+    /** P0：已登记 mount 但请求器未绑定可聚焦节点时，requestFocus 不成功，await 不得假报成功。 */
+    @Test
+    fun registry_await_mountedButUnboundRequester_returnsFalse() = runBlocking {
+        val requester = androidx.compose.ui.focus.FocusRequester()
+        val key = "landing:unbound:1"
+        TvFocusRegistry.mount(key, requester)
+        try {
+            val ok = TvFocusRegistry.await(key, requester, timeoutMs = 60)
+            assertFalse("挂载登记存在但焦点请求未成功时必须返回 false，让调用方走兜底", ok)
+        } finally {
+            TvFocusRegistry.unmount(key, requester)
+        }
+    }
+
     /** P0-1：await 只认自己的请求器，同名 key 来自别的节点时不得提前返回。 */
     @Test
     fun registry_await_rejectsOtherNodesKey() = runBlocking {

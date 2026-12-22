@@ -80,23 +80,25 @@ internal fun SubPage(
     title: String, onBack: () -> Unit, pinned: () -> Boolean, under: Boolean = true, trailing: @Composable () -> Unit = {},
     tvBackFocus: FocusRequester? = null, tvInitialFocus: FocusRequester? = null,
     tvBackUp: FocusRequester? = null, tvBackDown: FocusRequester? = null,
-    /** 页面自定义初始焦点的挂载 key；为空时沿用返回键的 key。 */
+    /** 页面内容首项初始焦点的挂载 key；与 [tvInitialFocus] 必须成对传，缺一不落点。 */
     tvInitialFocusKey: String? = null,
     content: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
     val haze = remember { HazeState() }
     val latest by rememberUpdatedState(pinned)
     val on by remember { derivedStateOf { latest() } }
-    // TV 硬规定：进入子页把初始焦点放到返回键，方向键立刻有可见焦点环（手机端不请求，行为不变）。
-    // 第 4 批：等待目标节点真正挂载后再请求，替代固定 delay(160) 盲请求（慢盒子首帧常超过 160ms）。
+    // TV：进入子页把初始焦点放到页面传的内容首项，方向键立刻有可见焦点环（手机端不请求，行为不变）。
+    // 等待目标节点真正挂载后再请求，替代固定 delay(160) 盲请求（慢盒子首帧常超过 160ms）。
     val isTv = LocalTvMode.current
     val headerFocus = tvBackFocus ?: remember { FocusRequester() }
-    val initialFocus = tvInitialFocus ?: headerFocus
     val landing = rememberTvFocusLanding("settings:$title")
-    // 返回键与页面传入的初始焦点是两个不同节点：各自登记挂载 key，落点工具才能等到真正组合。
-    val initialKey = tvInitialFocusKey?.takeIf { tvInitialFocus != null } ?: "settings:back"
-    LaunchedEffect(isTv) {
-        if (!isTv) return@LaunchedEffect
+    // TV 不渲染返回三角（BackButton 在 TV 直接 return），挂在它上面的 tvFocusMount / focusRequester
+    // 永远不组合：拿返回键当初始落点只会白等满超时且无焦点。初始落点必须由页面传内容首项
+    // （tvInitialFocus + tvInitialFocusKey，且该行登记了同名 mount）；没传就不等、不抢。
+    val initialFocus = tvInitialFocus
+    val initialKey = tvInitialFocusKey
+    LaunchedEffect(isTv, initialFocus, initialKey) {
+        if (!isTv || initialFocus == null || initialKey == null) return@LaunchedEffect
         landing.await(initialKey, initialFocus)
     }
     if (under) Box(Modifier.fillMaxSize().background(IdjThemeColors.bg)) {
@@ -130,13 +132,16 @@ private fun SubPageHeader(
 internal fun SettingsPage(
     title: String, onBack: () -> Unit, tvBackFocus: FocusRequester? = null, tvBackUp: FocusRequester? = null,
     tvBackDown: FocusRequester? = null, tvInitialFocus: FocusRequester? = null,
+    /** 与 [tvInitialFocus] 成对的挂载 key；不透传时 SubPage 只能拿返回键 key 等，永远等不到。 */
+    tvInitialFocusKey: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
     // TV（10-foot / FongMi leanback 风格）：更宽的页边距、更松的组间距；手机保持原样。
     val isTv = LocalTvMode.current
     SubPage(title, onBack, { scroll.value > 4 }, tvBackFocus = tvBackFocus,
-        tvBackUp = tvBackUp, tvBackDown = tvBackDown, tvInitialFocus = tvInitialFocus) { top ->
+        tvBackUp = tvBackUp, tvBackDown = tvBackDown, tvInitialFocus = tvInitialFocus,
+        tvInitialFocusKey = tvInitialFocusKey) { top ->
         Column(
             Modifier.fillMaxSize().imePadding().verticalScroll(scroll).padding(horizontal = if (isTv) 24.dp else 16.dp)
                 .padding(top = top + 12.dp, bottom = 40.dp).navigationBarsPadding(),

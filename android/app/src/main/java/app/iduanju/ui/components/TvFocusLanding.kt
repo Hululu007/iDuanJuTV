@@ -74,7 +74,9 @@ internal object TvFocusRegistry {
         val start = System.nanoTime()
         val budgetNs = timeoutMs * 1_000_000L
         while (System.nanoTime() - start < budgetNs) {
-            if (isMounted(key, requester) && runCatching { requester.requestFocus() }.isSuccess) return true
+            // requestFocus() 返回 false（节点已挂载但尚不可聚焦）不算成功：判返回值，
+            // 只判「没抛异常」会假报落点成功，调用方不再走下一级兜底，页面就没有焦点环。
+            if (isMounted(key, requester) && runCatching { requester.requestFocus() }.getOrDefault(false)) return true
             delay(POLL_MS)
         }
         return false

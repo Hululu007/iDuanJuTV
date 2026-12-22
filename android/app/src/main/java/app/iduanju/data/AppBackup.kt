@@ -70,10 +70,11 @@ object AppBackup {
         // 只把 Compose 状态快照切到主线程；文件读取（插件包 / storage / cookies）留在 IO。
         val snap = withContext(Dispatchers.Main.immediate) {
             Snapshot(
-                history = app.library.history.toList(),
+                history = app.library.fullHistory(),
                 favorites = app.library.favorites.map { (sid, v) -> FavEntry(sid, v.first, v.second, v.third) },
                 search = app.library.searchHistory.toList(),
-                cms = app.cms.sites.map { it.toJSON() },
+                // 分类延后解析：导出前经 categoriesOf 补齐，否则未进过站的分类会以空数组进备份。
+                cms = app.cms.sites.map { it.copy(categories = app.cms.categoriesOf(it.key)).toJSON() },
                 subscriptions = app.plugins.subscriptions.map { it.toJSON() },
                 plugins = app.plugins.plugins.toList(),
                 accounts = app.pluginAccounts.exportProfiles(),

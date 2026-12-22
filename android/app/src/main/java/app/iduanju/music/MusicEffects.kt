@@ -514,7 +514,7 @@ fun MusicEffectsDialog(
     val s = fxStore.settings
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141418),
+        containerColor = Color(0xFF1F1F1F),
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Tune, null, tint = YMColors.Lime, modifier = Modifier.size(18.dp))
@@ -789,7 +789,7 @@ private fun MusicEQCurveCanvas(
                     val active = draggingIdx == i
                     val r = if (active) 13f else 8.5f
                     drawCircle(
-                        color = if (active) YMColors.Lime else Color(0xFF141418),
+                        color = if (active) YMColors.Lime else Color(0xFF1F1F1F),
                         radius = r,
                         center = pt,
                     )

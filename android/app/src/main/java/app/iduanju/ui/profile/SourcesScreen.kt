@@ -32,6 +32,7 @@ fun SourcesScreen(onBack: () -> Unit) {
     var adStrip by remember { mutableStateOf(app.iduanju.core.hls.HLSAdFilter.enabled) }
     var prefetch by remember { mutableStateOf(ia.settings.prefetchEnabled) }
     var cacheMB by remember { mutableIntStateOf(ia.settings.playbackCacheMB) }
+    var longPrefetchMB by remember { mutableIntStateOf(ia.settings.longVideoPrefetchMB) }
     var message by remember { mutableStateOf<String?>(null) }
     val adult = ia.cms.adultUnlocked
     val isTv = LocalTvMode.current
@@ -41,13 +42,16 @@ fun SourcesScreen(onBack: () -> Unit) {
     val adFocus = remember { FocusRequester() }
     val prefetchFocus = remember { FocusRequester() }
     val cacheFocus = remember { FocusRequester() }
+    val longPrefetchFocus = remember { FocusRequester() }
 
     SettingsPage(
         "片源管理", onBack,
         tvInitialFocus = if (isTv) pluginFocus else null,
+        tvInitialFocusKey = if (isTv) "sources:plugins" else null,
     ) {
         Group("插件与采集站") {
             LinkRow("插件管理", ProfileIcons.plugin, sub = "导入 .idjplugin 插件、订阅、苹果 CMS 采集站；成人插件在这里解锁后才显示",
+                anchorKey = "sources:plugins",
                 focusRequester = if (isTv) pluginFocus else null,
                 focusDown = if (isTv) filterFocus else null) { go("plugins") }
         }
@@ -80,9 +84,25 @@ fun SourcesScreen(onBack: () -> Unit) {
                 GlassSlider(cacheMB.toFloat(), { cacheMB = (it / 100f).roundToInt() * 100 },
                     modifier = if (isTv) Modifier.focusRequester(cacheFocus) else Modifier,
                     focusUp = prefetchFocus.takeIf { isTv },
-                    focusDown = null,
+                    focusDown = longPrefetchFocus.takeIf { isTv },
                     valueRange = 100f..2000f, steps = 18,
                     onValueChangeFinished = { ia.settings.playbackCacheMB = cacheMB }, label = "播放缓存上限", valueText = { "${it.roundToInt()} MB" })
+            }
+            RowDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = if (isTv) 18.dp else 14.dp, vertical = if (isTv) 14.dp else 0.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("长视频预缓冲", color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text(app.iduanju.core.playback.PrefetchSettings.label(longPrefetchMB), color = c.secondary, fontSize = 14.sp)
+                }
+                val options = app.iduanju.core.playback.PrefetchSettings.OPTIONS
+                GlassSlider(options.indexOf(longPrefetchMB).coerceAtLeast(0).toFloat(),
+                    { longPrefetchMB = options[it.roundToInt().coerceIn(0, options.lastIndex)] },
+                    modifier = if (isTv) Modifier.focusRequester(longPrefetchFocus) else Modifier,
+                    focusUp = cacheFocus.takeIf { isTv },
+                    focusDown = null,
+                    valueRange = 0f..options.lastIndex.toFloat(), steps = options.size - 2,
+                    onValueChangeFinished = { ia.settings.longVideoPrefetchMB = longPrefetchMB }, label = "长视频预缓冲",
+                    valueText = { app.iduanju.core.playback.PrefetchSettings.label(options[it.roundToInt().coerceIn(0, options.lastIndex)]) })
             }
         }
         Note(message)

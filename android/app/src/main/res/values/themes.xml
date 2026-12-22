@@ -3,6 +3,6 @@
     <style name="Theme.Idj" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#111317</item>
+        <item name="android:windowBackground">#141414</item>
     </style>
 </resources>

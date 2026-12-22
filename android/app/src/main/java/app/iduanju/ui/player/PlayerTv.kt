@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.iduanju.ui.components.pressClick
 import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.theme.IdjDarkColors
 
 /**
@@ -64,7 +65,7 @@ internal fun TvTopBar(
     }
 }
 
-/** 纯文字操作项：无图标、无卡片；当前生效项用主题色。 */
+/** 纯文字操作项：无图标；黑 28% 底衬保证亮画面上可读，圆角与焦点环一致（14dp）；当前生效项用主题色。 */
 @Composable
 internal fun TvTextChip(
     text: String, on: Boolean, enabled: Boolean, focus: FocusRequester? = null, onClick: () -> Unit,
@@ -80,11 +81,14 @@ internal fun TvTextChip(
         fontSize = 15.sp,
         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
-        modifier = (if (focus != null) Modifier.focusRequester(focus) else Modifier)
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(8.dp))
+        // 首焦 chip 必须登记 mount：MENU 脉冲 landing.await("player:menu") 只认登记过的请求器，
+        // 只挂 focusRequester 会让落点永远等不到（与 LandChip 同一约定）。
+        modifier = (if (focus != null) Modifier.tvFocusMount("player:menu", focus).focusRequester(focus) else Modifier)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black.copy(alpha = 0.28f))
             .pressClick(enabled = enabled, label = text, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
     )
 }
 

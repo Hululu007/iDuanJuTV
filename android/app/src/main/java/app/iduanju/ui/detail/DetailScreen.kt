@@ -161,11 +161,12 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
         repeat(2) { withFrameNanos { } }
         // 历史集 / 后面的分组先滚进视口；有历史时首焦点落在历史集，否则第一集。
         runCatching { episodeIntoView.bringIntoView() }
-        var claimed = runCatching { episodeFocus.requestFocus() }.isSuccess
+        // requestFocus() 返回 false（节点未就绪 / 不可聚焦）不算成功：判返回值，不判「没抛异常」。
+        var claimed = runCatching { episodeFocus.requestFocus() }.getOrDefault(false)
         if (!claimed) {
             // 选集尚未组合时，播放按钮作为备用首焦点。
             withFrameNanos { }
-            claimed = runCatching { playFocus.requestFocus() }.isSuccess
+            claimed = runCatching { playFocus.requestFocus() }.getOrDefault(false)
         }
         episodeFocusClaimed = claimed
     }
@@ -238,7 +239,8 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                     ) {
                         val total = episodeCountText(dd)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton(playTitle, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = eps.isNotEmpty()) { play(seriesId, startEp) }
+                            // 横屏双栏（TV 亦走此布局）：播放按钮必须挂 playFocus，否则选集未组合时备用落点断链、无焦点环。
+                            PillButton(playTitle, Modifier.weight(1f).then(if (isTvDetail) Modifier.focusRequester(playFocus) else Modifier), icon = Icons.Filled.PlayArrow, tone = PillTone.Play, enabled = eps.isNotEmpty()) { play(seriesId, startEp) }
                             Heart(seriesId, dd, 48.dp)
                         }
                         Box(
@@ -276,6 +278,10 @@ fun DetailScreen(seriesId: String, onBack: () -> Unit, onPlay: (String, Int) -> 
                             startEp = startEp,
                             onActions = { actionsBottom = it },
                             showActions = false,
+                            // 双栏选集同样传焦点请求器：漏传时 episodeFocus 无节点可挂，进详情无焦点环。
+                            episodeFocus = if (isTvDetail) episodeFocus else null,
+                            episodeIntoView = if (isTvDetail) episodeIntoView else null,
+                            focusEpisodeIndex = focusEpisodeIndex,
                         )
                     }
                 }

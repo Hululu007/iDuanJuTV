@@ -107,7 +107,8 @@ fun ActorRankList(bottomPadding: Dp = 24.dp, state: LazyListState = rememberLazy
         }
     }) {
         val shown = list
-        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+        val metrics = LocalLayoutMetrics.current
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = metrics.focusRingInset, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (header != null) item("header", "header") { header() }
             item("title", "title") {

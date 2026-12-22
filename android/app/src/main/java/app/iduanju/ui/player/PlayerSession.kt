@@ -25,6 +25,8 @@ import app.iduanju.core.hongguo.HGEpisode
 import app.iduanju.core.hongguo.HGPlayLine
 import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.core.hongguo.HGStream
+import app.iduanju.core.playback.PrefetchSettings
+import app.iduanju.core.plugin.PluginVideo
 import app.iduanju.core.tvbox.Programme
 import app.iduanju.data.WatchProgress
 import app.iduanju.music.AppAudioArbiter
@@ -221,6 +223,7 @@ class PlayerSession internal constructor(
     private var streamsJob: Job? = null
     private var pollJob: Job? = null
     private var completedJob: Job? = null
+    private var longVideoPrefetch: LongVideoPrefetchDriver? = null
     private var mediaReady = false
     private var loadedAt = 0L
     /** When this stream began to be opened: the first-frame limit counts from here. */
@@ -295,6 +298,7 @@ class PlayerSession internal constructor(
 
     internal fun release() {
         val wasCurrent = current === this
+        longVideoPrefetch?.stop(); longVideoPrefetch = null
         recordProgress(force = true)
         listOf(loadJob, watchJob, stallJob, prefetchJob, streamsJob, pollJob, completedJob).forEach { it?.cancel() }
         player.removeListener(listener)
@@ -314,6 +318,7 @@ class PlayerSession internal constructor(
      */
     internal fun stopForBackground() {
         if (current !== this) return
+        longVideoPrefetch?.stop(); longVideoPrefetch = null
         recordProgress(force = true)
         val pos = runCatching { player.currentPosition }.getOrDefault(clock.pos).coerceAtLeast(0L)
         if (!live) startedAt = pos
@@ -391,7 +396,7 @@ class PlayerSession internal constructor(
     fun next() { neighbour(1)?.let { select(it) } }
     fun prev() { neighbour(-1)?.let { select(it) } }
 
-    private fun moveTo(index: Int) {
+    private fun moveTo(index: Int, positionMs: Long? = null, seamlessAuto: Boolean = false) {
         if (epIndex >= 0 && epIndex != index) centerSuppressed = true
         val switching = epIndex >= 0
         epIndex = index
@@ -401,7 +406,7 @@ class PlayerSession internal constructor(
         streams = emptyList(); stream = null; danmakuUrl = null
         ended = false
         replay = null
-        load(positionMs = null, switching = switching)
+        load(positionMs = positionMs, switching = switching, seamlessAuto = seamlessAuto)
     }
 
     // ── 回看 ────────────────────────────────────────────────────────────────────────────────────────────
@@ -492,7 +497,7 @@ class PlayerSession internal constructor(
         return if (r.episodeIndex == index && r.seconds > 3 && r.fraction < 0.95f) (r.seconds * 1000).toLong() else 0L
     }
 
-    private fun load(positionMs: Long?, forced: HGStream? = null, forceResolve: Boolean = false, forceSniff: Boolean = false, switching: Boolean = false) {
+    private fun load(positionMs: Long?, forced: HGStream? = null, forceResolve: Boolean = false, forceSniff: Boolean = false, switching: Boolean = false, seamlessAuto: Boolean = false) {
         loadJob?.cancel(); watchJob?.cancel(); stallJob?.cancel(); prefetchJob?.cancel(); streamsJob?.cancel()
         val ep = episode ?: return
         val trace = StartupLog.Trace(StartupLog.epHash(ep.vid), channelList)
@@ -502,7 +507,7 @@ class PlayerSession internal constructor(
         steadyMs = 0L; stillMs = 0L
         error = null
         firstFrame = false
-        if (switching) shade = true
+        if (switching && !seamlessAuto) shade = true
         clock.reset()
         seekExtractor.setSource(null)
         // Pause instead of stop(): the decoder stays allocated and is reused for the next media.
@@ -528,6 +533,7 @@ class PlayerSession internal constructor(
                     play(ep, quick, startAt)
                     return@launch
                 }
+                if (switching) shade = true
                 status = if (live) "正在连接…" else "取流中…"
                 // Episode 1 of a 播完连刷推荐 drama is usually already prepared; fall back to a fresh resolve on any failure.
                 val prepared = if (forced == null && !forceResolve && !channelList) PlayerNextDrama.takePrepared(ep.vid)?.let { pre ->
@@ -575,7 +581,7 @@ class PlayerSession internal constructor(
         if (!p.uri.startsWith("$CENC_SCHEME://")) seekExtractor.setSource(p.uri, p.headers, p.hls || channelList)
         p.note?.let { android.util.Log.i("IDJ", "hls: $it") }
         CencStore.focus(p.uri.takeIf { it.startsWith("$CENC_SCHEME://") }?.removePrefix("$CENC_SCHEME://"))
-        val source = PlayerSources.create(ctx, p)
+        val source = PlayerSources.create(ctx, p, longVideo = isLongVideo)
         if (startAt > 0L) player.setMediaSource(source, startAt) else player.setMediaSource(source)
         mediaReady = true
         player.setPlaybackSpeed(if (live) 1f else speed)
@@ -585,6 +591,7 @@ class PlayerSession internal constructor(
         startupTrace?.markPrepare(tPrepare)
         player.play()
         watchFirstFrame()
+        startLongVideoPrefetch(p)
         prefetch(ep)
         if (channelList) recordProgress(force = true)
     }
@@ -613,6 +620,34 @@ class PlayerSession internal constructor(
         startupTrace?.emitFirstFrame(
             runCatching { (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L) }.getOrNull(),
         )
+    }
+
+    /**
+     * 长视频判定（上游 U17）：单条长流才预缓冲；短剧（红果/黄果/shortdrama 插件）预算 0，
+     * 沿用下一集预热。低端盒子（LOW 档）不预缓冲，避免与解码抢带宽/发热。
+     */
+    private val isLongVideo: Boolean
+        get() {
+            if (channelList || fixture || queued) return false
+            if (app.iduanju.performance.DevicePerformanceProfile.current(ctx).lowEnd) return false
+            if (app.iduanju.data.Catalog.isHongguo(seriesId)) return false
+            if (PluginVideo.isPlugin(seriesId)) {
+                val pid = PluginVideo.pluginId(seriesId) ?: return true
+                if (IdjApp.instance.plugins.plugins.any { it.id == pid && it.type == "shortdrama" }) return false
+            }
+            return true
+        }
+
+    private fun startLongVideoPrefetch(p: Playable) {
+        longVideoPrefetch?.stop()
+        longVideoPrefetch = null
+        if (!isLongVideo || p.live || p.encrypted) return
+        if (p.uri.startsWith("$CENC_SCHEME://")) return
+        if (!p.hls && p.kind != MediaKind.Progressive) return
+        val budget = PrefetchSettings.budgetBytes(isLongVideo = true, megabytes = IdjApp.instance.settings.longVideoPrefetchMB)
+        if (budget <= 0) return
+        // 首帧信号传给 driver 做起播门禁（首帧后 + 缓冲 ≥10s 才真正预缓冲，见 driver）。
+        LongVideoPrefetchDriver(player, p, budget) { firstFrame }.also { longVideoPrefetch = it }.start(scope)
     }
 
     /** Next episodes: resolved, opened and their first bytes local, without a second player or decoder. */
@@ -887,8 +922,12 @@ class PlayerSession internal constructor(
         val n = episodes.size
         if (epIndex + 1 < n) {
             if (autoNext) {
-                handoff = episodes.getOrNull(epIndex + 1)?.vid?.let { EpisodeCache.peekFirstFrame(it) }
-                next()
+                // 上游 v1.0.36 连播修复的 TV 等价形态：TV 从未引入播放列表队列（重复画面病根），
+                // 这里吸收其无黑屏衔接——预加载命中不挂黑幕/首帧图、下一集从 0 开始不续播旧进度。
+                recordProgress(force = true)
+                val nextEp = episodes[epIndex + 1]
+                handoff = if (EpisodeCache.peek(nextEp.vid) != null) null else EpisodeCache.peekFirstFrame(nextEp.vid)
+                moveTo(epIndex + 1, positionMs = 0L, seamlessAuto = true)
             }
         } else if (n > 0) {
             ended = true
@@ -906,6 +945,7 @@ class PlayerSession internal constructor(
             if (live && mediaReady && player.playbackState != Player.STATE_IDLE) player.seekToDefaultPosition()
             if (player.playbackState == Player.STATE_IDLE && mediaReady && error == null) player.prepare()
             player.play()
+            playable?.let { startLongVideoPrefetch(it) }
         }
     }
 

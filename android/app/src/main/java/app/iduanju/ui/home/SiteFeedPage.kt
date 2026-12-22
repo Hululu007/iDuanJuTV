@@ -59,7 +59,10 @@ fun SiteFeedPage(site: CMSSite, onOpen: (String) -> Unit) {
     // P2-C：不再单独请求一次分类。FeedGrid 打开时本来就会拉第 1 页并在
     // `cat.isEmpty() && page == 1` 分支里解析并缓存分类；此前两处并发请求会让
     // 首页/切站点的首个请求慢一个完整 RTT。
-    val cats = remember(site.categories) { listOf("" to "最新") + site.categories.map { it.id to it.name } }
+    // 分类延后解析（性能第一批-5）：进站时才经 categoriesOf 解析本站分类并缓存。
+    val cats = remember(site.key, site.categories) {
+        listOf("" to "最新") + IdjApp.instance.cms.categoriesOf(site.key).map { it.id to it.name }
+    }
     FeedGrid("cms:" + site.key, cats, { cat, page ->
         val o = MacCMS.fetch(site.api, buildMap { put("ac", "detail"); put("pg", page.toString()); if (cat.isNotEmpty()) put("t", cat) })
         if (cat.isEmpty() && page == 1) MacCMS.parseCategories(o).takeIf { it.isNotEmpty() }?.let { IdjApp.instance.cms.cacheCategories(site.key, it) }
@@ -147,10 +150,13 @@ fun FeedGrid(key: String, cats: List<Pair<String, String>>, load: (String, Int) 
     LaunchedEffect(key, activeCat) {
         if (!bucket.loaded && items.isEmpty()) more()
     }
-    val nearEnd by remember(grid) { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 6 } }
+    // 性能第一批-4：分页触发提前（距末尾 6→12，约两行）：遥控快速下滑时下一页先到，
+    // 不再滑到墙底才等网络。more() 有 loading/hasMore 守卫，不会重复请求。
+    val nearEnd by remember(grid) { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
     LaunchedEffect(nearEnd, items.size) { if (nearEnd && items.isNotEmpty()) more() }
 
-    val cols = LocalLayoutMetrics.current.posterCols
+    val metrics = LocalLayoutMetrics.current
+    val cols = metrics.posterCols
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     val pageColor = c.bg
     val gridBackdrop = if (LocalTvMode.current) null else rememberLayerBackdrop {
@@ -164,8 +170,10 @@ fun FeedGrid(key: String, cats: List<Pair<String, String>>, load: (String, Int) 
             modifier = Modifier.fillMaxSize().then(if (gridBackdrop != null) Modifier.layerBackdrop(gridBackdrop) else Modifier),
         ) {
             LazyVerticalGrid(GridCells.Fixed(cols), state = grid, modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = rootBottomInset() + 56.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // 根页统一边距：左 rootStart(24) / 右 pagePadding(40) / 顶环留白 6 / 底 pageVertical(28)；
+                // 列间距 14，5 列卡宽 161→约151，列数不变。
+                contentPadding = PaddingValues(start = metrics.rootStartPadding, end = metrics.pagePadding, top = metrics.focusRingInset, bottom = rootBottomInset() + metrics.pageVerticalPadding),
+                horizontalArrangement = Arrangement.spacedBy(metrics.posterGridGap), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (cats.size > 1) item("chips", full, "chips") {
                     CategoryChips(cats, sel, chips) { i ->
                         sel = i
@@ -205,7 +213,8 @@ private fun CategoryChips(cats: List<Pair<String, String>>, selected: Int, state
         val visible = state.layoutInfo.visibleItemsInfo
         if (visible.isEmpty() || selected <= visible.first().index || selected >= visible.last().index) state.animateScrollToItem((selected - 1).coerceAtLeast(0))
     }
-    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+    // contentPadding 4 给焦点环留白（环外扩2+放大），offset -4 补偿使首个 chip 视觉左缘仍对齐海报墙。
+    LazyRow(state = state, modifier = Modifier.offset(x = (-4).dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
         itemsIndexed(cats, contentType = { _, _ -> "chip" }) { i, (_, name) -> OptionChip(name, i == selected, minHeight = 34.dp) { onSelect(i) } }
     }
 }

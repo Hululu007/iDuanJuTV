@@ -30,6 +30,7 @@ import app.iduanju.ui.components.GlassButton
 import app.iduanju.ui.components.GlassTextField
 import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.tvFocusHighlight
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.components.rowClick
 import app.iduanju.ui.theme.IdjThemeColors
 
@@ -55,10 +56,10 @@ fun ContentFilterScreen(onBack: () -> Unit) {
         latin = ContentFilter.encode(store.latin)
         nonConsent = ContentFilter.encode(store.nonConsent)
     }
-    SettingsPage("内容过滤词表", onBack) {
+    SettingsPage("内容过滤词表", onBack, tvInitialFocus = cjkFocus, tvInitialFocusKey = "content-filter:cjk") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("TV 端可编辑过滤词表。默认词表保持不变，保存后立即生效；清空一组即关闭该组过滤。", color = c.secondary, fontSize = 14.sp, lineHeight = 20.sp)
-            WordField("未成年相关 · 中文", cjk, cjkFocus, latinFocus) { cjk = it }
+            WordField("未成年相关 · 中文", cjk, cjkFocus, latinFocus, anchorKey = "content-filter:cjk") { cjk = it }
             WordField("未成年相关 · 拉丁字母", latin, latinFocus, nonConsentFocus) { latin = it }
             WordField("非自愿题材", nonConsent, nonConsentFocus, saveFocus) { nonConsent = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -86,14 +87,15 @@ fun ContentFilterScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun WordField(title: String, value: String, focus: FocusRequester, down: FocusRequester, onChange: (String) -> Unit) {
+private fun WordField(title: String, value: String, focus: FocusRequester, down: FocusRequester, anchorKey: String? = null, onChange: (String) -> Unit) {
     val c = IdjThemeColors
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title + " · " + ContentFilter.parse(value).size + " 词", color = c.secondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         GlassTextField(
             value, onChange, modifier = Modifier.fillMaxWidth(), placeholder = "每行一个词，也支持逗号分隔",
             singleLine = false, minLines = 3, maxLines = 8, fontSize = 14.sp,
-            fieldModifier = Modifier.focusRequester(focus).focusProperties { this.down = down }
+            fieldModifier = (if (anchorKey != null) Modifier.tvFocusMount(anchorKey, focus) else Modifier)
+                .focusRequester(focus).focusProperties { this.down = down }
                 .tvFocusHighlight(radius = 12.dp),
         )
     }

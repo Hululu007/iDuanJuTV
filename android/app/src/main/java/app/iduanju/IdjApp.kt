@@ -15,8 +15,12 @@ import app.iduanju.data.LibraryStore
 import app.iduanju.data.SettingsStore
 
 class IdjApp : Application(), coil.ImageLoaderFactory {
-    lateinit var settings: SettingsStore
-        private set
+    /**
+     * 性能第一批-5：Settings 移出 TV Ready 门禁。构造只是 getSharedPreferences("idj")，
+     * 但首次读会等 prefs 文件加载完成；它只被播放/详情/设置页消费，首页首帧不需要。
+     * 改 lazy 后谁先用谁构造（同步锁保证单例），不再占门禁并发池、也不再有 lateinit 未初始化窗口。
+     */
+    val settings: SettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SettingsStore(this) }
     val hongguo: HongguoClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { HongguoClient(filesDir) }
     val hgWebAccount: app.iduanju.data.HongguoWebAccount by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.data.HongguoWebAccount(this) }
     lateinit var library: LibraryStore
@@ -90,8 +94,10 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         app.iduanju.core.huangguo.HuangguoClient(filesDir, app.iduanju.huangguo.PrefsMap(this), app.iduanju.huangguo.WebViewCookieJar)
     }
     val updater: app.iduanju.update.AppUpdater by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { app.iduanju.update.AppUpdater(this) }
-    lateinit var contentFilter: app.iduanju.data.ContentFilterStore
-        private set
+    /** 内容过滤只影响播放/设置页，不挡首页首帧：惰性构造，Ready 后后台 apply。 */
+    val contentFilter: app.iduanju.data.ContentFilterStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        app.iduanju.data.ContentFilterStore(this)
+    }
 
     /** Covers: 黄果 CDNs obfuscate images (AES / XOR) — decoded in an OkHttp interceptor; TVBox covers carry request headers. */
     override fun newImageLoader(): coil.ImageLoader {
@@ -142,7 +148,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             startTvInitialization()
         } else {
             // 手机/平板：原有同步初始化顺序保持原样；不经过 TV 后台初始化路径。
-            settings = SettingsStore(this)
+            settings // 触碰 lazy，保持手机端急切构造语义
             HGPlayerDevice.storageDir = filesDir
             app.iduanju.core.hongguo.HGNet.playerUsesSystemProxy = settings.playerUsesSystemProxy
             HGPlayerDevice.overrideProvider = { settings.playerDeviceOverride()?.let { it } }
@@ -187,22 +193,18 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             block()
             android.util.Log.i("IDJ-Startup", "$name ready in ${android.os.SystemClock.elapsedRealtime() - started}ms")
         }
-        // 这四个互相无依赖（各自只读自己的 SharedPreferences），并发初始化比串行快得多；
-        // 低端盒子上串行四次的 SharedPreferences 首次磁盘读是启动慢的主因之一。
-        // settings 也在并发池里：它只被 HGPlayerDevice / HLSAdFilter 两处消费，这两处
-        // 都已挪到 jobs 完成之后（播放前的任何时刻设置都来得及），不再挡住 Ready 门禁。
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+        // 这三个互相无依赖（各自只读自己的 SharedPreferences），并发初始化比串行快得多；
+        // 低端盒子上串行多次的 SharedPreferences 首次磁盘读是启动慢的主因之一。
+        // settings / contentFilter 已改 lazy 且只在 Ready 后/首次使用时构造（性能第一批-5），
+        // 不再占门禁并发池：门禁只剩首页首帧真正依赖的 library / cms / plugins。
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3) { r ->
             Thread(r, "idj-tv-init-pool").apply { priority = Thread.NORM_PRIORITY - 1 }
         }
         try {
             val jobs = listOf(
-                // P0-2：apply()（ContentFilter.update 全局规则重建 + HuangguoClient 赋值）只影响
-                // 播放/黄果源，不影响首页首帧。门禁里只做构造（读 XML + 解析），apply 挪到 Ready 之后。
-                pool.submit { stage("content-filter") { contentFilter = app.iduanju.data.ContentFilterStore(this) } },
                 pool.submit { stage("library") { library = LibraryStore(this) } },
                 pool.submit { stage("cms") { cms = app.iduanju.data.CMSStore(this) } },
                 pool.submit { stage("plugins") { plugins = app.iduanju.plugin.PluginStore(this, tvMode = true) } },
-                pool.submit { stage("settings") { settings = SettingsStore(this) } },
             )
             jobs.forEach { it.get() }
         } finally {

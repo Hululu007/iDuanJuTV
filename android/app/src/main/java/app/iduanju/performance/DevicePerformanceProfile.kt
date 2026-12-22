@@ -30,6 +30,8 @@ object DevicePerformanceProfile {
         val detailCacheEntries: Int get() = when (tier) { Tier.LOW -> 8; Tier.MEDIUM -> 16; Tier.HIGH -> 32 }
         val posterWidthPx: Int get() = when (tier) { Tier.LOW -> 240; Tier.MEDIUM -> 360; Tier.HIGH -> 540 }
         val posterHeightPx: Int get() = posterWidthPx * 4 / 3
+        /** 模糊背景小图解码宽度：背景只看色块，96–160px 足够；原 TV 按 posterWidthPx*2 解码（最高 1080 宽）。 */
+        val blurredBackdropWidthPx: Int get() = when (tier) { Tier.LOW -> 96; Tier.MEDIUM -> 120; Tier.HIGH -> 160 }
         val imageMemoryCacheMb: Int get() = when (tier) { Tier.LOW -> 20; Tier.MEDIUM -> 56; Tier.HIGH -> 112 }
         val imageDiskCacheMb: Long get() = when (tier) { Tier.LOW -> 64; Tier.MEDIUM -> 128; Tier.HIGH -> 256 }
     }

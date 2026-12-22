@@ -45,9 +45,19 @@ class PluginHostTest {
         val p = DomainPolicy(listOf("*.example.com", "exact.org"))
         assertTrue(p.allows("example.com")); assertTrue(p.allows("a.b.example.com")); assertTrue(p.allows("exact.org"))
         assertFalse(p.allows("www.exact.org")); assertFalse(p.allows("badexample.com")); assertFalse(p.allows("example.com.evil.net"))
+        // 媒体专用：声明域名含子域 CDN 放行，http 白名单仍精确
+        assertTrue(p.allowsMedia("cdn.exact.org")); assertTrue(p.allowsMedia("exact.org"))
+        assertFalse(p.allowsMedia("badexact.org")); assertFalse(p.allowsMedia("exact.org.evil.net"))
         val h = host()
         assertFalse(h.allowed("https://evil.net/")); assertFalse(h.allowed("ftp://www.example.com/")); assertFalse(h.allowed("https://www.example.com:8443/"))
         assertFalse(h.allowed("https://127.0.0.1/"))
+        // 媒体公网域名口径：未在 manifest 声明的第三方 CDN 放行，内网/IP/localhost 仍拦
+        val ng = app.iduanju.core.util.NetGuard
+        assertTrue(ng.isPublicDomain("v.lfthirtytwo.com")); assertTrue(ng.isPublicDomain("cdn.example.net"))
+        assertFalse(ng.isPublicDomain("127.0.0.1")); assertFalse(ng.isPublicDomain("192.168.1.10"))
+        assertFalse(ng.isPublicDomain("localhost")); assertFalse(ng.isPublicDomain("nas.local"))
+        assertFalse(ng.isPublicDomain("router.lan")); assertFalse(ng.isPublicDomain("intranet"))
+        assertFalse(ng.isPublicDomain("::1"))
     }
 
     @Test fun cryptoCodecHtmlM3u8() {

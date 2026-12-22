@@ -20,8 +20,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1659
-        versionName = "1.6.59-android"
+        versionCode = 1660
+        versionName = "1.6.60-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaquopy requires an explicit ABI list (each one costs about 17 MB): ARM by default, emulators with
         // -Pidj.abis=arm64-v8a,armeabi-v7a,x86_64. Without Python every ABI of the native dependencies is packaged.
@@ -46,6 +46,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) "debug" else "distribution")
+        }
+        // QA release 形态：与 release 同 R8/资源裁剪，包名后缀 .idjqa 与正式版并行安装不丢配置；
+        // debug 签名仅供真机验收量测（体积/启动与正式版同口径），不作发布包。
+        create("qa") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".idjqa"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
         debug {
             // Opt-in parallel QA install; never re-sign/uninstall or overwrite the owner's existing app.
@@ -88,6 +96,10 @@ if (withPython) {
                     "requests", "lxml", "pycryptodome", "pyquery", "cssselect<1.6", "beautifulsoup4", "soupsieve<2.8",
                     "cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1",
                     "lxml_html_clean",
+                    // py 依赖全部加上（池田要求）：TVBox Python 站点常见 import 全覆盖，
+                    // 与 iOS ios_site 清单对齐（chardet/json5/simplejson）再补站点常用纯 Python 包
+                    "chardet", "json5", "simplejson", "demjson3", "PyExecJS", "rsa", "pyDes", "base58",
+                    "w3lib<2.3", "parsel", "httpx", "Pillow", "qrcode",
                 ).forEach { install(it) }
             }
         }
@@ -103,6 +115,8 @@ tasks.named("preBuild") { dependsOn(copySharedLicenses, copyTVBoxScripts, copyTV
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
+    // Baseline Profile 运行时安装（侧载包靠它在首启后编译启动路径）
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

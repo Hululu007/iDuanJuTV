@@ -1001,17 +1001,6 @@ class MusicStore(private val ctx: Context) {
         save(SETTINGS_KEY, settings)
     }
 
-    /**
-     * 启动时自动检查已安装的音乐类 idj1 插件订阅并更新。
-     *
-     * 只在用户打开过音乐模块（音乐栈已初始化）时才会被调用；延迟放在调用方，且走 IO，
-     * 不和首屏 / 首帧抢线程。返回实际更新的数量。
-     */
-    suspend fun autoUpdateMusicPluginsOnStart(): Int = withContext(Dispatchers.IO) {
-        if (!settings.autoUpdatePlugins) return@withContext 0
-        runCatching { app.iduanju.IdjApp.instance.plugins.autoUpdateMusicPlugins() }.getOrDefault(0)
-    }
-
     // LRU Audio Cache
 
     private fun cacheStem(track: MusicTrack): String {

@@ -338,7 +338,7 @@ internal fun LandChip(icon: ImageVector, title: String, value: String?, on: Bool
 internal fun RowScope.ActionBtn(icon: ImageVector, title: String, value: String?, active: Boolean, accent: Boolean, enabled: Boolean, tvMenuFocus: FocusRequester? = null, onClick: () -> Unit) {
     val pc = IdjDarkColors
     val bg by animateColorAsState(if (active) Color.White.copy(0.15f) else Color.Transparent, DS.select(), label = "pact")
-    Column((if (tvMenuFocus != null) Modifier.focusRequester(tvMenuFocus) else Modifier).weight(1f).clip(RoundedCornerShape(14.dp)).background(bg)
+    Column((if (tvMenuFocus != null) Modifier.tvFocusMount("player:menu", tvMenuFocus).focusRequester(tvMenuFocus) else Modifier).weight(1f).clip(RoundedCornerShape(14.dp)).background(bg)
         .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
         .pressClick(enabled = enabled, label = title + (value?.let { " $it" } ?: ""), onClick = onClick)
         .padding(top = 7.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

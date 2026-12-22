@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +21,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.sp
 import app.iduanju.IdjApp
 import app.iduanju.data.WatchProgress
@@ -37,7 +39,20 @@ fun LibraryListScreen(kind: String, onBack: () -> Unit, onOpenDetail: (String) -
     val fav = kind == "favorites"
     var confirmClear by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+    val metrics = LocalLayoutMetrics.current
+    // TV 初始落点到首项：与 Board 同病——SubPage 返回键 TV 不渲染，进页无焦点环。
+    // 数据是本地同步的，等首项组合（mount 登记）再请求；只落一次，删除/返回不抢焦。
+    val isTv = LocalTvMode.current
+    val firstFocus = remember { FocusRequester() }
+    val landing = rememberTvFocusLanding("library:$kind")
+    var landed by remember { mutableStateOf(false) }
+    val hasItems = if (fav) lib.favorites.isNotEmpty() else lib.continueWatching.isNotEmpty()
+    LaunchedEffect(isTv, hasItems) {
+        if (!isTv || landed || !hasItems || grid.firstVisibleItemIndex > 0) return@LaunchedEffect
+        landed = true
+        landing.await("library:$kind:first", firstFocus)
+    }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + metrics.pageVerticalPadding
     if (confirmClear) GlassConfirm(
         onDismissRequest = { confirmClear = false },
         title = "清空全部观看记录？",
@@ -51,21 +66,24 @@ fun LibraryListScreen(kind: String, onBack: () -> Unit, onOpenDetail: (String) -
         if (fav) {
             val items by remember { derivedStateOf { lib.favorites.entries.sortedByDescending { it.value.third }.map { Triple(it.key, it.value.first, it.value.second) } } }
             if (items.isEmpty()) EmptyState("还没有收藏", Modifier.padding(top = top + 80.dp), icon = Icons.Outlined.FavoriteBorder)
-            else LazyVerticalGrid(GridCells.Fixed(LocalLayoutMetrics.current.posterCols), Modifier.fillMaxSize(), grid,
-                PaddingValues(start = 16.dp, end = 16.dp, top = top + 8.dp, bottom = bottom),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(items, key = { it.first }, contentType = { "poster" }) { (sid, title, cover) ->
-                    CoverCell(title, cover, Modifier.animateItem()) { onOpenDetail(sid) }
+            else LazyVerticalGrid(GridCells.Fixed(metrics.posterCols), Modifier.fillMaxSize(), grid,
+                PaddingValues(start = metrics.pagePadding, end = metrics.pagePadding, top = top + metrics.focusRingInset, bottom = bottom),
+                horizontalArrangement = Arrangement.spacedBy(metrics.posterGridGap), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                itemsIndexed(items, key = { _, it -> it.first }, contentType = { _, _ -> "poster" }) { i, (sid, title, cover) ->
+                    CoverCell(title, cover, Modifier.animateItem().then(
+                        if (isTv && i == 0) Modifier.tvFocusMount("library:$kind:first", firstFocus).focusRequester(firstFocus) else Modifier,
+                    )) { onOpenDetail(sid) }
                 }
             }
         } else {
             val items by remember { derivedStateOf { lib.continueWatching } }
             if (items.isEmpty()) EmptyState("还没有观看记录", Modifier.padding(top = top + 80.dp), icon = Icons.Outlined.Schedule)
-            else LazyVerticalGrid(GridCells.Fixed(LocalLayoutMetrics.current.listCols), Modifier.fillMaxSize(), grid,
-                PaddingValues(start = 16.dp, end = 8.dp, top = top + 8.dp, bottom = bottom),
+            else LazyVerticalGrid(GridCells.Fixed(metrics.listCols), Modifier.fillMaxSize(), grid,
+                PaddingValues(start = metrics.pagePadding, end = metrics.pagePadding, top = top + metrics.focusRingInset, bottom = bottom),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(items, key = { it.seriesId }, contentType = { "history" }) { p ->
-                    HistoryRow(p, onOpenDetail, { lib.removeProgress(it) }, Modifier.animateItem())
+                itemsIndexed(items, key = { _, it -> it.seriesId }, contentType = { _, _ -> "history" }) { i, p ->
+                    HistoryRow(p, onOpenDetail, { lib.removeProgress(it) }, Modifier.animateItem(),
+                        firstFocus = if (isTv && i == 0) firstFocus else null, focusKey = "library:$kind:first")
                 }
             }
         }
@@ -73,12 +91,14 @@ fun LibraryListScreen(kind: String, onBack: () -> Unit, onOpenDetail: (String) -
 }
 
 @Composable
-private fun HistoryRow(p: WatchProgress, onOpen: (String) -> Unit, onRemove: (String) -> Unit, modifier: Modifier) {
+private fun HistoryRow(p: WatchProgress, onOpen: (String) -> Unit, onRemove: (String) -> Unit, modifier: Modifier, firstFocus: FocusRequester? = null, focusKey: String = "") {
     val c = IdjThemeColors
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().pressLongClick(0.98f, longLabel = "删除观看记录", onLongClick = { menu = true }) { onOpen(p.seriesId) },
+            Modifier.fillMaxWidth().then(
+                if (firstFocus != null) Modifier.tvFocusMount(focusKey, firstFocus).focusRequester(firstFocus) else Modifier,
+            ).pressLongClick(0.98f, longLabel = "删除观看记录", onLongClick = { menu = true }) { onOpen(p.seriesId) },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.size(64.dp, 86.dp).clip(RoundedCornerShape(8.dp)).background(c.glass)) {

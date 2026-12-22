@@ -63,9 +63,9 @@ class TvStartupContractTest {
     fun tvWindowShowsStartDrawable() {
         assertTrue(mainActivity.contains("if (tv) window.setBackgroundDrawableResource(R.drawable.tv_start)"))
         // 手机主题不动。
-        assertTrue(themes.contains("""<item name="android:windowBackground">#111317</item>"""))
+        assertTrue(themes.contains("""<item name="android:windowBackground">#141414</item>"""))
         val drawable = TvRepo.read("android/app/src/main/res/drawable/tv_start.xml")
-        assertTrue("底图要与主题同色", drawable.contains("#111317"))
+        assertTrue("底图要与炭灰橙光主题同色", drawable.contains("#141414"))
         assertTrue("底图要带应用图标", drawable.contains("@drawable/launch_logo"))
         // @mipmap/ic_launcher 在 API 26+ 是 adaptive-icon XML：layer-list/Compose 加载会崩，
         // 启动页必须引用位图 launch_logo。
@@ -85,13 +85,20 @@ class TvStartupContractTest {
         assertTrue(fallback.contains("const val INCLUDED = false"))
         assertTrue(gradle.contains("com.chaquo.python"))
         // Python 站点常用依赖必须进入 Chaquopy pip 清单，WebHTV 式声明依赖才可直接运行。
-        for (pip in listOf("cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1", "lxml_html_clean")) {
+        for (pip in listOf("cachetools", "fake_useragent<2", "m3u8", "websocket-client", "js2py", "html5lib==1.1", "lxml_html_clean",
+            "chardet", "json5", "simplejson", "demjson3", "PyExecJS", "rsa", "pyDes", "base58", "parsel", "httpx", "Pillow", "qrcode")) {
             assertTrue("Python pip 依赖缺失：$pip", gradle.contains(pip))
         }
         val spiderPy = TvRepo.read("shared/tvbox/py/base/spider.py")
         val runnerPy = TvRepo.read("shared/tvbox/py/idj_runner.py")
         assertTrue("Spider 需支持依赖缓存与 URL/相对名加载", spiderPy.contains("_DEP_CACHE") && spiderPy.contains("__spider_url__"))
         assertTrue("Runner 需在 init 前加载 getDependence()", runnerPy.contains("getDependence"))
+        // _idj_host.py 按类名反射 PyHost，R8 改名会让 Python 站点整体失败
+        val proguard = TvRepo.read("android/app/proguard-rules.pro")
+        assertTrue("PyHost 必须 keep 原名", proguard.contains("-keep class app.iduanju.tvbox.runtime.PyHost"))
+        assertTrue("org.json 必须 keep 原名", proguard.contains("-keep class org.json.**"))
+        // Chaquopy 同进程启动失败不可重试：必须清缓存+重启自愈，不裸抛英文错误
+        assertTrue("Python 启动失败需自愈", pythonRuntime.contains("restartProcess") && pythonRuntime.contains("deleteRecursively"))
     }
 
 }

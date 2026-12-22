@@ -242,7 +242,7 @@ Chaquopy pip 清单见 `android/app/build.gradle.kts`。
   ```
 
 - 不带 Python 的对照命令（仅调试用）：`.\gradlew.bat :app:assembleDebug -q`。
-- Python 版本 3.11（Chaquopy），pip 依赖：`requests`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.6`、`beautifulsoup4`、`soupsieve<2.8`、`cachetools`、`fake_useragent<2`、`m3u8`、`websocket-client`、`js2py`、`html5lib==1.1`、`lxml_html_clean`。
+- Python 版本 3.11（Chaquopy），pip 依赖：`requests`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.6`、`beautifulsoup4`、`soupsieve<2.8`、`cachetools`、`fake_useragent<2`、`m3u8`、`websocket-client`、`js2py`、`html5lib==1.1`、`lxml_html_clean`、`chardet`、`json5`、`simplejson`、`demjson3`、`PyExecJS`、`rsa`、`pyDes`、`base58`、`parsel`、`httpx`、`Pillow`、`qrcode`（py 依赖全部加上，2026-12-22）。
 - ABI：默认只打 `arm64-v8a,armeabi-v7a`（每个 ABI 约 +17 MB）；要覆盖模拟器再加 `-Pidj.abis=arm64-v8a,armeabi-v7a,x86_64`。
 - 源码集切换：`sourceSets["main"].java.srcDir(if (withPython) "src/python/java" else "src/nopython/java")`；`src/nopython` 下的 `QuickJsTvEngine.kt` / `JarRuntime.kt` 桩在带 Python 时不参与编译。
 - 出包后必须核验 APK 内含 `lib/arm64-v8a/libpython3.11.so` 与 `assets/chaquopy/` 条目，否则视为「没带 Python」作废重出：
@@ -368,8 +368,8 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 
 #### 8.14.1 焦点环：三层绘制（P0 第 1 批）
 
-- `tvFocusHighlight()` 的环由 `drawTvFocusRing()` 统一绘制三层：外圈强调色光晕（外扩 2dp）+ 中圈高对比实线（`ringWidth`，默认 2dp）+ 内圈分隔线（`ringWidth × 0.8`）。
-- 中圈 / 内圈颜色随主题明暗翻转：深色主题 `白 / 黑 82%`，浅色主题 `bg / 白 92%`。因此白底选中行、浅色海报、绿色主按钮上都有可辨边界，不再依赖单一 accent 环。
+- `tvFocusHighlight()` 的环由 `drawTvFocusRing()` 统一绘制三层：外圈暖橙光晕（外扩 2dp）+ 中圈金橙实线（`ringWidth`，默认 2dp）+ 内圈深炭半透明分隔线（`ringWidth × 0.8`）。
+- 三层色统一走 `Theme.kt` 的 `focusOuter/focusMid/focusInner` token（深色 `FF7A1A/FFB03A/141414@82%`，浅色 `D95F0E/C77400/211A12@55%`），**去纯白**：白环在浅色海报、白底选中行上会消失；暖橙 / 金橙 / 深炭靠明暗差在深底、浅海报、橙色主按钮上都可辨。播放器压视频的白边（`onMedia` 分支）不在此列，保留。
 - 只绘制，不创建焦点节点；R2「全工程只此一处焦点环实现」不变，`TvFocusContractTest.r5_threeLayerRing` 钉住三层结构。
 
 #### 8.14.2 确认键：按下 / 释放配对记账（P0 第 1 批）
@@ -379,6 +379,14 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 - `tvLongPressOkFavorite`（直播频道 / TVBox 频道行）：短按 OK 播放、长按 OK 收藏的行为不变，KeyUp 同样走配对记账。
 - 旧的 280ms 时间窗去重已移除——低端盒子掉帧时时间窗会失效导致重复触发。方向键不进入记账，`KEYCODE_DPAD_*` 永不被拦截。
 - 契约测试：`TvFocusContractTest.r6_confirmKeyPressReleasePairing`、`TvLowMemoryPerformanceContractTest.confirmKeyIsDebouncedButDirectionKeysAreNotIntercepted`、`TvPluginRemoteContractTest.tvRemoteActivationUsesTheFocusedTarget`。
+
+#### 8.14.3 炭灰橙光主题与白边口径
+
+- 主题为**炭灰橙光**（取代暖阳国风）：深色炭灰近黑底 `bg #141414` / `surface #1F1F1F` / `elevated #2E2E2E`，暖白字 `text #F7F3EA`、次字 `#CFC8BA`，强调暖橙 `accent #FF7A1A`、金橙 `accentWarm #FFB03A`，`onAccent` 深炭 `#1F1405`（橙底白字对比不足，禁用）；浅色暖纸白 `bg #FAF6EF` + 深橙 `accent #B84A08` 同族变体。色值唯一出处 `ui/theme/Theme.kt`，组件不得再写旧蓝灰 / 冷近白 / 墨棕硬编码。
+- **TV 深色优先**：`MainActivity` 以 `IdjTheme(dark = tv || isSystemInDarkTheme())` 恒炭灰底（不跟系统浅色），手机 / 平板跟随系统；TV 字号 `TV_FONT_SCALE = 1.12f`（只动 sp）。
+- 白边修复口径：焦点环去纯白（见 8.14.1）；弹层填充走 `elevated/sheet` + 金橙 `cardBorder` 描边；分段滑块走 `thumb` token（深炭暖灰 `#3A342C` / 暖纸白 `#FFFDF8`）；音乐边框走 `cardBorder`、封面 / 黑胶描边走金橙。**播放器压视频白边保留**（`GlassSegments/OptionChip` 的 `onMedia` 分支、`Tone.Overlay`、海报排名 / 角标白字），二维码位图白底保留（扫码需要）。
+- 启动图（`tv_start.xml`、各 `themes.xml`）、载入页、扫码页 HTML（`QrImport/QrInputServer/QrSearch`）底色统一炭灰 `#141414`、按钮暖橙 `#FF7A1A`；黑金图标背景 `#111111` 保留，品牌色登记在 `res/values/colors.xml`。
+- 契约测试：`TvCharcoalOrangeThemeContractTest`（炭灰橙光 token、焦点环去纯白、白边修复、黑金图标）；`TvFocusContractTest.r5_threeLayerRing`、`TvStartupContractTest` 已同步。
 
 ### 8.13 TV 播放控制菜单
 
@@ -429,7 +437,7 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 - `SiteVerifyHost` 在电视上把初始焦点落在「完成」，只在对话框内部，关闭后回到原页面节点，不改全局焦点链。
 
 #### 8.16.2 启动黑屏
-- 电视系统启动窗口改由主题资源决定：`values-television/themes.xml` 的 `windowBackground=@drawable/tv_start`，`values-television-v31/themes.xml` 再补 `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon`。进程冷启动的首帧之前显示品牌图，不再是 `#111317` 近黑屏。
+- 电视系统启动窗口改由主题资源决定：`values-television/themes.xml` 的 `windowBackground=@drawable/tv_start`，`values-television-v31/themes.xml` 再补 `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon`。进程冷启动的首帧之前显示品牌图，底色为炭灰橙光主题同值 `#141414`（旧蓝灰 `#111317` 已清）。
 - `MainActivity` 的 `window.setBackgroundDrawableResource(tv_start)` 保留，覆盖「只声明 leanback、uiMode 不是 television」的盒子。
 - 载入页补上原版应用图标，与系统启动窗口同图，避免「品牌图 → 纯文字」跳变。
 - **启动页图标必须是位图 `@drawable/launch_logo`**：`@mipmap/ic_launcher` 在 API 26+ 解析为 `<adaptive-icon>` XML，Compose 的 `painterResource` 只支持位图与 `<vector>`，加载它会立刻抛异常（表现为启动后几秒进程退出）；`layer-list` 同理不用 adaptive-icon。
@@ -492,7 +500,7 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
                           ↓
 页签行：[发现] ←→ [我的收藏] ←→ [最近播放] ←→ 搜索框 → 清除键 → 扫码按钮
                           ↓（发现页）
-榜单行：[每日推荐] ←→ [私人 FM] ←→ 榜单（整行一个焦点目标，左右换榜）
+榜单行：[每日推荐] ←→ [私人 FM] ←→ 榜单卡片（逐榜一个焦点目标，LazyRow 横滚跟随，焦点即选中、确认进曲目）
                           ↓
                       曲目列表（上下移动）
                           ↓
@@ -517,7 +525,7 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 
 - **搜索框在页签行**，与「发现 / 我的收藏 / 最近播放」同一排、靠右端（对应真机截图红圈位置）：`Spacer(weight(1f))` 把搜索区推到行尾，切页签时位置不变。
 - 页签行焦点顺序：`返回 ↔ 发现 ↔ 我的收藏 ↔ 最近播放 ↔ 搜索框 → 清除键 → 扫码`；末页签右键直达 `searchFocus`，不得跳过或停在原地。
-- 榜单**另起一行**，只属于「发现」：整行一个焦点目标（`chartRowFocus`，左右换榜、确认进曲目），「上」回搜索框、「下」进曲目首行；榜单子项不得各自聚焦。
+- 榜单**另起一行**，只属于「发现」：逐榜卡片（封面+榜名+来源/首数）各一个焦点目标（`chartFocus` map），LazyRow 横向滚动跟随焦点、焦点即选中、确认进曲目，「上」回搜索框、「下」进曲目首行（空列表退迷你条）；卡内左右走默认空间焦点搜索，不写死邻卡请求器（邻卡未组合会卡死），只写首卡左回私人 FM 的边界出口。曲目为双列网格（行高 56dp、一屏约 14 首，榜单语境带名次前三高亮+音质/来源标），列内上下/行内左右走空间搜索，只给首行写上键出口。下键目标一律经 `listOrMiniFocus()/chartOrListFocus()/tabDownFocus()` 兜底到已组合节点，禁止指向未挂节点的请求器（旧 `firstRowFocus` 断链已删）。
 - 榜单行行首新增两个快捷入口：`每日推荐`（`fetchDailyRecommendations`，结果进列表）与 `私人 FM`（`fetchPersonalFM`，直接起播并填队列）。
 - 发现页内容优先级：**搜索结果 > 每日推荐 > 榜单**。选榜（`selectChart`）会清掉每日推荐占用，避免推荐结果挡住榜单。
 - 页签「上」统一回顶部栏的设置键；设置键左右分别接「返回」/「刷新」（刷新只在发现页组合）。
@@ -546,7 +554,7 @@ TV 版不需要「页面刷新」按钮：遥控端没有下拉手势，重新�
 
 #### 8.18.7 契约测试
 
-- `TvMusicScreenContractTest`（12 条）：共享焦点组件、方向规则顺序、请求器唯一性、首焦点落在首页签、返回回首页、音乐对象惰性、封面走 `AdaptivePosterImage`；另钉住「退出 App 收播放会话」「退出探测不构造音乐栈」「搜索行三页签共用」「榜单行仍是单一焦点目标」。
+- `TvMusicScreenContractTest`（12 条）：共享焦点组件、方向规则顺序、请求器唯一性、首焦点落在首页签、返回回首页、音乐对象惰性、封面走 `AdaptivePosterImage`；另钉住「退出 App 收播放会话」「退出探测不构造音乐栈」「搜索行三页签共用」「榜单逐卡焦点+无断链目标+双列名次/音质标」。
 - `TvLayoutContractTest.tvMusicTabIsInTabRoutesAndNavItemsInSameOrder`：钉住 `tabRoutes` 字符串顺序、`RootRoutes` 含 `music`、`composable("music")` 注册、手机分支不变。
 - 当前基线：`testDebugUnitTest` **152 tests / 0 failed**。
 

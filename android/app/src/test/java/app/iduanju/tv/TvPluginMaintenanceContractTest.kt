@@ -63,11 +63,12 @@ class TvPluginMaintenanceContractTest {
     @Test
     fun hiddenSubscriptionTypesNeverOfferInstall() {
         assertFalse(PluginStore.subscriptionEntryVisible("novel"))
-        assertFalse(PluginStore.subscriptionEntryVisible("music"))
+        assertTrue("音乐插件在插件管理显示安装/开关", PluginStore.subscriptionEntryVisible("music"))
         assertFalse(PluginStore.subscriptionEntryVisible("comic"))
         assertFalse(PluginStore.subscriptionEntryVisible("book"))
         assertFalse(PluginStore.subscriptionEntryVisible(null, "小说大全"))
-        assertFalse(PluginStore.subscriptionEntryVisible(null, "My Music"))
+        assertTrue(PluginStore.subscriptionEntryVisible(null, "My Music"))
+        assertTrue(PluginStore.subscriptionEntryVisible(null, "QQ音乐"))
         assertFalse(PluginStore.subscriptionEntryVisible(null, "xx", "com.example.comic.reader"))
         // 显式 type 优先：视频站名字里带「漫画」也不能误杀。
         assertTrue(PluginStore.subscriptionEntryVisible("video", "漫画改编短剧"))

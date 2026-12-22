@@ -15,6 +15,25 @@ object NetGuard {
         return h.contains(':') && Regex("""^[0-9a-fA-F:.]+$""").matches(h)
     }
 
+    /**
+     * 媒体（播放/封面/音乐）公网域名口径：插件流地址常在 manifest 未声明的第三方 CDN 上
+     * （如 v.lfthirtytwo.com），按 media 白名单拦截会把正常插件整片误杀。
+     * 故媒体只认「公网域名」：非 IP 字面量、非 localhost/.local/.lan/.home/.internal、
+     * 至少两段且末段含字母；解析到内网再由 resolvesToBlocked 拦截。
+     * 插件 JS 的 http 请求白名单（PluginHost）不放宽，仍按 manifest 声明。
+     */
+    fun isPublicDomain(host: String): Boolean {
+        val h = host.lowercase().trim().trimEnd('.')
+        if (h.isEmpty() || isIPLiteral(h)) return false
+        if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
+            h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal") ||
+            h.endsWith(".intranet") || h.endsWith(".corp")) return false
+        val parts = h.split('.')
+        if (parts.size < 2) return false
+        if (parts.any { it.isEmpty() || it.startsWith("-") || it.endsWith("-") || !it.all { c -> c.isLetterOrDigit() || c == '-' } }) return false
+        return parts.last().any { it.isLetter() }
+    }
+
     fun isBlockedIP(ip: String): Boolean {
         val a = try { InetAddress.getByName(ip) } catch (_: Exception) { return true }
         if (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress) return true

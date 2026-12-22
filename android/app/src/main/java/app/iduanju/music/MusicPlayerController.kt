@@ -893,8 +893,6 @@ class MusicPlayerController(
     }
 
     private fun backgroundCacheIfEligible(url: String, headers: Map<String, String>, track: MusicTrack) {
-        // 「仅 Wi-Fi 缓存」必须真正生效：计量网络下不后台下载整首。
-        if (store.settings.wifiOnlyCache && isMeteredNetwork()) return
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val b = Request.Builder().url(url)
@@ -912,11 +910,4 @@ class MusicPlayerController(
             }
         }
     }
-
-    /** 当前活动网络是否计费（移动网络 / 热点）。查不到时按计费处理，避免偷跑流量。 */
-    private fun isMeteredNetwork(): Boolean = runCatching {
-        val cm = appCtx.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
-        !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-    }.getOrDefault(true)
 }

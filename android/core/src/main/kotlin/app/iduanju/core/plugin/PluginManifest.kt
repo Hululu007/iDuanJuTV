@@ -187,6 +187,16 @@ data class DomainRule(val suffix: String, val wildcard: Boolean) {
 class DomainPolicy(list: List<String>) {
     val rules = list.mapNotNull { DomainRule.parse(it) }
     fun allows(host: String) = rules.any { it.matches(host) }
+
+    /**
+     * 媒体（播放/封面）专用：声明 example.com 时其子域 CDN（cdn.example.com）一并放行。
+     * 插件 manifest 常只声明主域名，流地址却在子域上，精确匹配会把正常插件整墙误杀。
+     * 仅用于 media，不放宽 http 请求白名单；内网/IP 仍由 NetGuard 拦截。
+     */
+    fun allowsMedia(host: String): Boolean {
+        val h = host.lowercase()
+        return rules.any { h == it.suffix || h.endsWith(".${it.suffix}") }
+    }
 }
 
 /** `.idjplugin` = JSON bundle `{ "manifest": {...}, "files": { "main.js": "..." } }`. */

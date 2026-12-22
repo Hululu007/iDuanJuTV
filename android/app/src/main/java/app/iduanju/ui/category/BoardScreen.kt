@@ -11,6 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -22,7 +24,10 @@ import app.iduanju.ui.components.ErrorState
 import app.iduanju.ui.components.GlassSpinner
 import app.iduanju.ui.components.GlassTextButton
 import app.iduanju.ui.components.LocalLayoutMetrics
+import app.iduanju.ui.components.LocalTvMode
 import app.iduanju.ui.components.PosterSkeleton
+import app.iduanju.ui.components.rememberTvFocusLanding
+import app.iduanju.ui.components.tvFocusMount
 import app.iduanju.ui.home.BoardSpec
 import app.iduanju.ui.profile.SubPage
 import app.iduanju.ui.theme.IdjThemeColors
@@ -67,17 +72,35 @@ fun BoardScreen(board: BoardSpec, onBack: () -> Unit, onOpenDetail: (String) -> 
     LaunchedEffect(Unit) { if (items.isEmpty()) load() }
     val grid = vm.grid
     LaunchedEffect(grid) {
-        snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last -> if (hasMore && !loading && err == null && last >= items.size - 3) load() }
+        snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last -> if (hasMore && !loading && err == null && last >= items.size - 12) load() }
     }
 
-    val cols = LocalLayoutMetrics.current.posterCols
+    // TV 初始落点到内容首项：SubPage 的返回键在 TV 不渲染、请求器被丢弃，不能拿它当落点。
+    // 数据异步到达，等首项真正组合（mount 登记）再请求；只落一次，翻页 / 返回不抢焦。
+    val isTv = LocalTvMode.current
+    val firstFocus = remember { FocusRequester() }
+    val landing = rememberTvFocusLanding("board:${board.title}")
+    var landed by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv, items.isEmpty()) {
+        // 返回时网格已滚动到后面：首项不在组合里，等它只会白等且可能迟抢焦，直接跳过。
+        if (!isTv || landed || items.isEmpty() || grid.firstVisibleItemIndex > 0) return@LaunchedEffect
+        landed = true
+        landing.await("board:first", firstFocus)
+    }
+
+    val metrics = LocalLayoutMetrics.current
+    val cols = metrics.posterCols
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     SubPage(board.title, onBack, { grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 4 }) { top ->
         LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize(), state = grid,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 8.dp, bottom = bottom + 24.dp),
+            // 过扫描安全边距与其它非根页一致（TV 左右 40），不再残留 16dp 贴边。
+            contentPadding = PaddingValues(start = metrics.pagePadding, end = metrics.pagePadding, top = top + metrics.focusRingInset, bottom = bottom + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            itemsIndexed(items, key = { _, s -> s.seriesId }, contentType = { _, _ -> "poster" }) { i, s -> NumberedPosterCell(s, i + 1, onOpenDetail) }
+            itemsIndexed(items, key = { _, s -> s.seriesId }, contentType = { _, _ -> "poster" }) { i, s ->
+                NumberedPosterCell(s, i + 1, onOpenDetail,
+                    modifier = if (isTv && i == 0) Modifier.tvFocusMount("board:first", firstFocus).focusRequester(firstFocus) else Modifier)
+            }
             if (items.isEmpty()) {
                 if (err != null) item("error", full, "state") { ErrorState("加载失败", note = err) { load() } }
                 else items(cols * 4, key = { "skeleton$it" }, contentType = { "skeleton" }) { PosterSkeleton(Modifier.padding(bottom = 16.dp)) }
